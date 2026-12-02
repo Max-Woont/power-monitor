@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Max-Woont
-"""Settings dialog. Overlay changes are previewed live and reverted on Cancel."""
+"""Settings dialog. Overlay and schedule window changes are previewed live and reverted on Cancel."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import datetime, timedelta
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
@@ -18,10 +19,12 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFontComboBox,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QSlider,
     QSpinBox,
     QTabWidget,
@@ -30,15 +33,19 @@ from PySide6.QtWidgets import (
 )
 
 from power_monitor.config import (
+    INT_RANGES,
     NOTIFY_METHODS,
     OVERLAY_ANCHORS,
     OVERLAY_MODES,
-    OVERLAY_THEMES,
     REGIONS,
+    THEMES,
     TRAY_ICON_STYLES,
     AppConfig,
 )
-from power_monitor.providers import DATA_ATTRIBUTION_HTML
+from power_monitor.i18n import LANGUAGE_CHOICES, labels, language_label, tr
+from power_monitor.models import Interval
+from power_monitor.popup import SchedulePanel
+from power_monitor.providers import data_attribution_html
 
 DEFAULT_GROUPS = ["1.1", "1.2", "2.1", "2.2", "3.1", "3.2", "4.1", "4.2", "5.1", "5.2", "6.1", "6.2"]
 
@@ -48,16 +55,16 @@ class ColorPicker(QWidget):
 
     changed = Signal()
 
-    def __init__(self, value: str, auto_text: str = "авто", parent: Optional[QWidget] = None) -> None:
+    def __init__(self, value: str, auto_text: str = "", parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._value = value
-        self._auto_text = auto_text
+        self._auto_text = auto_text or tr("color.auto")
         self.button = QPushButton()
         self.button.setMinimumWidth(110)
         self.button.clicked.connect(self._pick)
         reset = QPushButton("×")
         reset.setFixedWidth(28)
-        reset.setToolTip("Сбросить на автоматический цвет")
+        reset.setToolTip(tr("color.reset_tip"))
         reset.clicked.connect(lambda: self.set_value(""))
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
@@ -75,7 +82,7 @@ class ColorPicker(QWidget):
         self.changed.emit()
 
     def _pick(self) -> None:
-        color = QColorDialog.getColor(QColor(self._value or "#888888"), self, "Выбор цвета")
+        color = QColorDialog.getColor(QColor(self._value or "#888888"), self, tr("color.pick"))
         if color.isValid():
             self.set_value(color.name())
 
@@ -93,10 +100,13 @@ def _combo(options: dict, current) -> QComboBox:
     combo = QComboBox()
     for key, label in options.items():
         combo.addItem(label, key)
-    idx = combo.findData(current)
-    if idx >= 0:
-        combo.setCurrentIndex(idx)
+    _select(combo, current)
     return combo
+
+
+def _select(combo: QComboBox, value) -> None:
+    idx = combo.findData(value)
+    combo.setCurrentIndex(idx if idx >= 0 else 0)
 
 
 def _spin(lo: int, hi: int, value: int, suffix: str = "", special: str = "") -> QSpinBox:
@@ -110,13 +120,19 @@ def _spin(lo: int, hi: int, value: int, suffix: str = "", special: str = "") -> 
     return spin
 
 
+def _range_spin(field: str, value: int, suffix: str = "", special: str = "") -> QSpinBox:
+    lo, hi = INT_RANGES[field]
+    return _spin(lo, hi, value, suffix, special)
+
+
 def _check(text: str, value: bool) -> QCheckBox:
     box = QCheckBox(text)
     box.setChecked(value)
     return box
 
 
-def _slider(lo: int, hi: int, value: int, suffix: str = " %") -> tuple[QWidget, QSlider]:
+def _slider(field: str, value: int, suffix: str = " %") -> tuple[QWidget, QSlider]:
+    lo, hi = INT_RANGES[field]
     slider = QSlider(Qt.Horizontal)
     slider.setRange(lo, hi)
     slider.setValue(value)
@@ -131,8 +147,113 @@ def _slider(lo: int, hi: int, value: int, suffix: str = " %") -> tuple[QWidget, 
     return box, slider
 
 
+def _hint(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setWordWrap(True)
+    label.setStyleSheet("color: gray;")
+    return label
+
+
+class LookControls:
+    """Theme, colours, scale, opacity, width, radius, border and font for one ``prefix_*`` group.
+
+    The overlay (``overlay_``) and the schedule window (``popup_``) share this set of settings.
+    """
+
+    def __init__(self, config: AppConfig, prefix: str, width_label: str) -> None:
+        self.prefix = prefix
+        g = lambda name: getattr(config, f"{prefix}_{name}")  # noqa: E731
+        self.theme = _combo(labels("theme", THEMES), g("theme"))
+        self.accent = ColorPicker(g("accent_color"), tr("color.status"))
+        self.bg = ColorPicker(g("bg_color"))
+        self.text = ColorPicker(g("text_color"), tr("color.auto_contrast"))
+        self.scale_box, self.scale = _slider(f"{prefix}_scale", g("scale"))
+        self.bg_opacity_box, self.bg_opacity = _slider(f"{prefix}_bg_opacity", g("bg_opacity"))
+        self.width = _range_spin(f"{prefix}_width", g("width"), tr("unit.px"))
+        self.radius = _range_spin(f"{prefix}_corner_radius", g("corner_radius"), tr("unit.px"))
+        self.border = _check(tr("settings.border"), g("border"))
+        self.system_font = _check(tr("settings.system_font"), not g("font_family"))
+        self.font = QFontComboBox()
+        if g("font_family"):
+            self.font.setCurrentFont(QFont(g("font_family")))
+        self.font_row = QWidget()
+        fr = QHBoxLayout(self.font_row)
+        fr.setContentsMargins(0, 0, 0, 0)
+        fr.addWidget(self.system_font)
+        fr.addWidget(self.font, 1)
+        self.width_label = width_label
+
+    def add_rows(self, form: QFormLayout, extra_after_text: Optional[list] = None) -> None:
+        form.addRow(tr("settings.theme"), self.theme)
+        form.addRow(tr("settings.accent"), self.accent)
+        form.addRow(tr("settings.bg_color"), self.bg)
+        form.addRow(tr("settings.text_color"), self.text)
+        form.addRow(tr("settings.scale"), self.scale_box)
+        for label, widget in extra_after_text or []:
+            form.addRow(label, widget)
+        form.addRow(tr("settings.bg_opacity"), self.bg_opacity_box)
+        form.addRow(self.width_label, self.width)
+        form.addRow(tr("settings.radius"), self.radius)
+        form.addRow(tr("settings.font"), self.font_row)
+        form.addRow("", self.border)
+
+    def widgets(self) -> list[QWidget]:
+        return [
+            self.theme, self.accent, self.bg, self.text, self.scale, self.bg_opacity,
+            self.width, self.radius, self.border, self.system_font, self.font,
+        ]  # fmt: skip
+
+    def sync_enabled(self) -> None:
+        custom = self.theme.currentData() == "custom"
+        self.bg.setEnabled(custom)
+        self.text.setEnabled(custom)
+        self.font.setEnabled(not self.system_font.isChecked())
+
+    def load(self, c: AppConfig) -> None:
+        g = lambda name: getattr(c, f"{self.prefix}_{name}")  # noqa: E731
+        _select(self.theme, g("theme"))
+        self.accent.set_value(g("accent_color"))
+        self.bg.set_value(g("bg_color"))
+        self.text.set_value(g("text_color"))
+        self.scale.setValue(g("scale"))
+        self.bg_opacity.setValue(g("bg_opacity"))
+        self.width.setValue(g("width"))
+        self.radius.setValue(g("corner_radius"))
+        self.border.setChecked(g("border"))
+        self.system_font.setChecked(not g("font_family"))
+
+    def collect(self, c: AppConfig) -> None:
+        def s(name, value):
+            setattr(c, f"{self.prefix}_{name}", value)
+
+        s("theme", self.theme.currentData())
+        s("accent_color", self.accent.value())
+        s("bg_color", self.bg.value())
+        s("text_color", self.text.value())
+        s("scale", self.scale.value())
+        s("bg_opacity", self.bg_opacity.value())
+        s("width", self.width.value())
+        s("corner_radius", self.radius.value())
+        s("border", self.border.isChecked())
+        s("font_family", "" if self.system_font.isChecked() else self.font.currentFont().family())
+
+
+def sample_schedule(now: datetime) -> list[Interval]:
+    """Example data for the schedule window preview when no real schedule is loaded."""
+    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    spans = [(4, 7, "off"), (11, 13, "possible"), (18, 21, "off"), (28, 31, "off")]
+    return [Interval(day + timedelta(hours=a), day + timedelta(hours=b), kind) for a, b, kind in spans]
+
+
+def _signal_of(widget: QWidget):
+    for name in ("currentIndexChanged", "valueChanged", "toggled", "changed", "currentFontChanged"):
+        if hasattr(widget, name):
+            return getattr(widget, name)
+    raise TypeError(f"No change signal on {widget!r}")
+
+
 class SettingsDialog(QDialog):
-    TAB_DATA, TAB_OVERLAY_LOOK, TAB_OVERLAY_BEHAVIOUR, TAB_NOTIFY = range(4)
+    TAB_DATA, TAB_OVERLAY_LOOK, TAB_OVERLAY_BEHAVIOUR, TAB_POPUP, TAB_NOTIFY = range(5)
 
     def __init__(
         self,
@@ -142,23 +263,28 @@ class SettingsDialog(QDialog):
         parent: Optional[QWidget] = None,
         initial_tab: int = 0,
         notifier=None,
+        schedule: Optional[tuple[list[Interval], datetime]] = None,
     ) -> None:
         super().__init__(parent)
         self.config = config
         self._preview = preview
         self._notifier = notifier
         self._draft = replace(config)
-        self.setWindowTitle("Настройки Power Monitor")
-        self.setMinimumWidth(460)
+        self._schedule = schedule
+        self.setWindowTitle(tr("settings.title"))
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._build_data_tab(available_groups), "Регион и данные")
-        self.tabs.addTab(self._build_look_tab(), "Оверлей: вид")
-        self.tabs.addTab(self._build_behaviour_tab(), "Оверлей: поведение")
-        self.tabs.addTab(self._build_notify_tab(), "Трей и уведомления")
+        self.tabs.setUsesScrollButtons(False)
+        self.tabs.addTab(self._build_data_tab(available_groups), tr("settings.tab.data"))
+        self.tabs.addTab(self._build_look_tab(), tr("settings.tab.overlay_look"))
+        self.tabs.addTab(self._build_behaviour_tab(), tr("settings.tab.overlay_behaviour"))
+        self.tabs.addTab(self._build_popup_tab(), tr("settings.tab.popup"))
+        self.tabs.addTab(self._build_notify_tab(), tr("settings.tab.notify"))
         self.tabs.setCurrentIndex(initial_tab)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText(tr("common.ok"))
+        buttons.button(QDialogButtonBox.Cancel).setText(tr("common.cancel"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
@@ -174,23 +300,24 @@ class SettingsDialog(QDialog):
         c = self.config
         tab = QWidget()
         form = QFormLayout(tab)
-        self.region_combo = _combo(REGIONS, c.region)
+        self.language_combo = _combo({code: language_label(code) for code in LANGUAGE_CHOICES}, c.language)
+        self.region_combo = _combo(labels("region", REGIONS), c.region)
         self.queue_combo = QComboBox()
         self.queue_combo.setEditable(True)
         self.queue_combo.addItems(groups or DEFAULT_GROUPS)
         self.queue_combo.setCurrentText(c.queue)
-        self.poll_spin = _spin(1, 60, c.poll_interval_min, " мин")
-        self.charge_min_spin = _spin(15, 240, c.min_charge_window_min, " мин")
-        self.possible_as_off_check = _check("Считать «жёлтую» зону отключением", c.treat_possible_as_off)
-        form.addRow("Регион:", self.region_combo)
-        form.addRow("Очередь / подочередь:", self.queue_combo)
-        form.addRow("Интервал опроса:", self.poll_spin)
-        form.addRow("Порог зарядки станции:", self.charge_min_spin)
+        self.poll_spin = _range_spin("poll_interval_min", c.poll_interval_min, tr("unit.min"))
+        self.charge_min_spin = _range_spin("min_charge_window_min", c.min_charge_window_min, tr("unit.min"))
+        self.possible_as_off_check = _check(tr("settings.possible_as_off"), c.treat_possible_as_off)
+        form.addRow(tr("settings.language"), self.language_combo)
+        form.addRow("", _hint(tr("settings.language_hint")))
+        form.addRow(tr("settings.region"), self.region_combo)
+        form.addRow(tr("settings.queue"), self.queue_combo)
+        form.addRow(tr("settings.poll"), self.poll_spin)
+        form.addRow(tr("settings.charge"), self.charge_min_spin)
         form.addRow("", self.possible_as_off_check)
-        source = QLabel(DATA_ATTRIBUTION_HTML)
-        source.setWordWrap(True)
+        source = _hint(data_attribution_html())
         source.setOpenExternalLinks(True)
-        source.setStyleSheet("color: gray;")
         form.addRow(source)
         return tab
 
@@ -199,53 +326,26 @@ class SettingsDialog(QDialog):
         tab = QWidget()
         layout = QVBoxLayout(tab)
 
-        style_box = QGroupBox("Режим и оформление")
+        style_box = QGroupBox(tr("settings.group.style"))
         form = QFormLayout(style_box)
-        self.mode_combo = _combo(OVERLAY_MODES, c.overlay_mode)
-        self.theme_combo = _combo(OVERLAY_THEMES, c.overlay_theme)
-        self.accent_picker = ColorPicker(c.overlay_accent_color, "цвет статуса")
-        self.bg_picker = ColorPicker(c.overlay_bg_color)
-        self.text_picker = ColorPicker(c.overlay_text_color, "авто-контраст")
-        scale_box, self.scale_slider = _slider(50, 250, c.overlay_scale)
-        opacity_box, self.opacity_slider = _slider(25, 100, c.overlay_opacity)
-        bg_opacity_box, self.bg_opacity_slider = _slider(0, 100, c.overlay_bg_opacity)
-        self.width_spin = _spin(160, 640, c.overlay_width, " px")
-        self.radius_spin = _spin(0, 32, c.overlay_corner_radius, " px")
-        self.border_check = _check("Рамка", c.overlay_border)
+        self.mode_combo = _combo(labels("overlay_mode", OVERLAY_MODES), c.overlay_mode)
+        self.overlay_look = LookControls(c, "overlay", tr("settings.width_overlay"))
+        opacity_box, self.opacity_slider = _slider("overlay_opacity", c.overlay_opacity)
+        form.addRow(tr("settings.mode"), self.mode_combo)
+        self.overlay_look.add_rows(form, [(tr("settings.opacity"), opacity_box)])
 
-        self.system_font_check = _check("Системный шрифт", not c.overlay_font_family)
-        self.font_combo = QFontComboBox()
-        if c.overlay_font_family:
-            self.font_combo.setCurrentFont(QFont(c.overlay_font_family))
-        font_row = QWidget()
-        fr = QHBoxLayout(font_row)
-        fr.setContentsMargins(0, 0, 0, 0)
-        fr.addWidget(self.system_font_check)
-        fr.addWidget(self.font_combo, 1)
-
-        form.addRow("Режим:", self.mode_combo)
-        form.addRow("Тема:", self.theme_combo)
-        form.addRow("Акцентный цвет:", self.accent_picker)
-        form.addRow("Цвет фона:", self.bg_picker)
-        form.addRow("Цвет текста:", self.text_picker)
-        form.addRow("Масштаб:", scale_box)
-        form.addRow("Прозрачность окна:", opacity_box)
-        form.addRow("Непрозрачность фона:", bg_opacity_box)
-        form.addRow("Ширина (полный / полоса):", self.width_spin)
-        form.addRow("Скругление углов:", self.radius_spin)
-        form.addRow("Шрифт:", font_row)
-        form.addRow("", self.border_check)
-
-        elem_box = QGroupBox("Элементы")
+        elem_box = QGroupBox(tr("settings.group.elements"))
         ef = QFormLayout(elem_box)
-        self.show_status_check = _check("Статус", c.overlay_show_status)
-        self.show_queue_check = _check("Номер очереди", c.overlay_show_queue)
-        self.show_next_check = _check("Строка «следующее событие»", c.overlay_show_next)
-        self.show_hint_check = _check("Предупреждение о коротком окне", c.overlay_show_hint)
-        self.show_seconds_check = _check("Секунды в таймере", c.overlay_show_seconds)
-        self.timeline_check = _check("Шкала времени", c.overlay_show_timeline)
-        self.timeline_hours_spin = _spin(3, 24, c.overlay_timeline_hours, " ч")
-        self.warn_spin = _spin(0, 120, c.overlay_warn_min, " мин", special="выкл.")
+        self.show_status_check = _check(tr("settings.el.status"), c.overlay_show_status)
+        self.show_queue_check = _check(tr("settings.el.queue"), c.overlay_show_queue)
+        self.show_next_check = _check(tr("settings.el.next"), c.overlay_show_next)
+        self.show_hint_check = _check(tr("settings.el.hint"), c.overlay_show_hint)
+        self.show_seconds_check = _check(tr("settings.el.seconds"), c.overlay_show_seconds)
+        self.timeline_check = _check(tr("settings.el.timeline"), c.overlay_show_timeline)
+        self.timeline_hours_spin = _range_spin(
+            "overlay_timeline_hours", c.overlay_timeline_hours, tr("unit.h")
+        )
+        self.warn_spin = _range_spin("overlay_warn_min", c.overlay_warn_min, tr("unit.min"), tr("common.off"))
         grid = QHBoxLayout()
         col1, col2 = QVBoxLayout(), QVBoxLayout()
         for w in (self.show_status_check, self.show_queue_check, self.show_next_check):
@@ -255,10 +355,10 @@ class SettingsDialog(QDialog):
         grid.addLayout(col1)
         grid.addLayout(col2)
         ef.addRow(grid)
-        ef.addRow("Горизонт шкалы:", self.timeline_hours_spin)
-        ef.addRow("Подсветка таймера за:", self.warn_spin)
+        ef.addRow(tr("settings.timeline_hours"), self.timeline_hours_spin)
+        ef.addRow(tr("settings.warn"), self.warn_spin)
 
-        reset_btn = QPushButton("Сбросить оформление")
+        reset_btn = QPushButton(tr("settings.reset_look"))
         reset_btn.clicked.connect(self._reset_look)
 
         layout.addWidget(style_box)
@@ -270,70 +370,114 @@ class SettingsDialog(QDialog):
         c = self.config
         tab = QWidget()
         form = QFormLayout(tab)
-        self.overlay_vis_check = _check("Показывать оверлей", c.overlay_visible)
-        self.on_top_check = _check("Поверх всех окон (Always on Top)", c.overlay_always_on_top)
-        self.click_through_check = _check("Пропускать клики мыши (Click-through)", c.overlay_click_through)
-        self.lock_check = _check("Закрепить позицию (запретить перетаскивание)", c.overlay_lock_position)
-        self.anchor_combo = _combo(OVERLAY_ANCHORS, c.overlay_anchor)
-        self.margin_spin = _spin(0, 200, c.overlay_margin, " px")
-        self.auto_hide_spin = _spin(0, 720, c.overlay_auto_hide_min, " мин", special="никогда")
-        self.auto_hide_spin.setToolTip(
-            "Прятать оверлей, пока свет есть и до отключения больше указанного времени."
+        self.overlay_vis_check = _check(tr("settings.show_overlay"), c.overlay_visible)
+        self.on_top_check = _check(tr("settings.on_top"), c.overlay_always_on_top)
+        self.click_through_check = _check(tr("settings.click_through"), c.overlay_click_through)
+        self.lock_check = _check(tr("settings.lock"), c.overlay_lock_position)
+        self.anchor_combo = _combo(labels("anchor", OVERLAY_ANCHORS), c.overlay_anchor)
+        self.margin_spin = _range_spin("overlay_margin", c.overlay_margin, tr("unit.px"))
+        self.auto_hide_spin = _range_spin(
+            "overlay_auto_hide_min", c.overlay_auto_hide_min, tr("unit.min"), tr("common.never")
         )
-        hint = QLabel(
-            "Подсказки: ПКМ по оверлею открывает быстрое меню, двойной клик включает следующий режим, "
-            "Ctrl + колесо меняет масштаб. При включённом Click-through оверлей управляется только из трея."
-        )
-        hint.setWordWrap(True)
-        hint.setStyleSheet("color: gray;")
+        self.auto_hide_spin.setToolTip(tr("settings.auto_hide_tip"))
         form.addRow("", self.overlay_vis_check)
         form.addRow("", self.on_top_check)
         form.addRow("", self.click_through_check)
         form.addRow("", self.lock_check)
-        form.addRow("Привязка к краю экрана:", self.anchor_combo)
-        form.addRow("Отступ от края:", self.margin_spin)
-        form.addRow("Прятать, если до отключения больше:", self.auto_hide_spin)
-        form.addRow(hint)
+        form.addRow(tr("settings.anchor"), self.anchor_combo)
+        form.addRow(tr("settings.margin"), self.margin_spin)
+        form.addRow(tr("settings.auto_hide"), self.auto_hide_spin)
+        form.addRow(_hint(tr("settings.overlay_tips")))
+        return tab
+
+    def _build_popup_tab(self) -> QWidget:
+        c = self.config
+        tab = QWidget()
+        row = QHBoxLayout(tab)
+
+        left = QVBoxLayout()
+        look_box = QGroupBox(tr("settings.group.look"))
+        form = QFormLayout(look_box)
+        self.popup_look = LookControls(c, "popup", tr("settings.width"))
+        self.popup_look.add_rows(form)
+        elem_box = QGroupBox(tr("settings.group.elements"))
+        ef = QVBoxLayout(elem_box)
+        self.popup_status_check = _check(tr("settings.el.header_status"), c.popup_show_status)
+        self.popup_day_bar_check = _check(tr("settings.el.day_bar"), c.popup_show_day_bar)
+        self.popup_durations_check = _check(tr("settings.el.durations"), c.popup_show_durations)
+        self.popup_summary_check = _check(tr("settings.el.summary"), c.popup_show_summary)
+        for w in (
+            self.popup_status_check,
+            self.popup_day_bar_check,
+            self.popup_durations_check,
+            self.popup_summary_check,
+        ):
+            ef.addWidget(w)
+        reset_btn = QPushButton(tr("settings.reset_look"))
+        reset_btn.clicked.connect(self._reset_popup_look)
+        left.addWidget(look_box)
+        left.addWidget(elem_box)
+        left.addWidget(_hint(tr("settings.popup_hint")))
+        left.addWidget(reset_btn, 0, Qt.AlignRight)
+        left.addStretch()
+
+        preview_box = QGroupBox(tr("settings.group.preview"))
+        pv = QVBoxLayout(preview_box)
+        self.popup_preview = SchedulePanel(self._draft)
+        intervals, now = self._schedule or ([], datetime.now().astimezone())
+        self.popup_preview.update_schedule(intervals or sample_schedule(now), now)
+        holder = QWidget()
+        hl = QVBoxLayout(holder)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.addWidget(self.popup_preview, 0, Qt.AlignHCenter | Qt.AlignTop)
+        hl.addStretch()
+        self.popup_scroll = QScrollArea()
+        self.popup_scroll.setWidget(holder)
+        self.popup_scroll.setWidgetResizable(True)
+        self.popup_scroll.setFrameShape(QFrame.NoFrame)
+        self.popup_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        pv.addWidget(self.popup_scroll)
+        self._fit_popup_preview()
+
+        left_widget = QWidget()
+        left_widget.setLayout(left)
+        row.addWidget(left_widget, 1)
+        row.addWidget(preview_box)
         return tab
 
     def _build_notify_tab(self) -> QWidget:
         c = self.config
         tab = QWidget()
         form = QFormLayout(tab)
-        self.tray_style_combo = _combo(TRAY_ICON_STYLES, c.tray_icon_style)
-        self.rem_off_spin = _spin(0, 60, c.remind_before_off_min, " мин", special="выкл.")
-        self.rem_on_spin = _spin(0, 60, c.remind_before_on_min, " мин", special="выкл.")
-        self.quiet_check = _check("Тихие часы (не беспокоить ночью)", c.quiet_hours_enabled)
-        self.quiet_start_spin = _spin(0, 23, c.quiet_start_hour, ":00")
-        self.quiet_end_spin = _spin(0, 23, c.quiet_end_hour, ":00")
-        form.addRow("Иконка в трее:", self.tray_style_combo)
-        form.addRow("Напомнить до отключения:", self.rem_off_spin)
-        form.addRow("Напомнить до включения:", self.rem_on_spin)
+        self.tray_style_combo = _combo(labels("tray_style", TRAY_ICON_STYLES), c.tray_icon_style)
+        self.rem_off_spin = _range_spin(
+            "remind_before_off_min", c.remind_before_off_min, tr("unit.min"), tr("common.off")
+        )
+        self.rem_on_spin = _range_spin(
+            "remind_before_on_min", c.remind_before_on_min, tr("unit.min"), tr("common.off")
+        )
+        self.quiet_check = _check(tr("settings.quiet"), c.quiet_hours_enabled)
+        self.quiet_start_spin = _range_spin("quiet_start_hour", c.quiet_start_hour, ":00")
+        self.quiet_end_spin = _range_spin("quiet_end_hour", c.quiet_end_hour, ":00")
+        form.addRow(tr("settings.tray_icon"), self.tray_style_combo)
+        form.addRow(tr("settings.remind_off"), self.rem_off_spin)
+        form.addRow(tr("settings.remind_on"), self.rem_on_spin)
         form.addRow("", self.quiet_check)
-        form.addRow("Тихие часы с:", self.quiet_start_spin)
-        form.addRow("Тихие часы до:", self.quiet_end_spin)
+        form.addRow(tr("settings.quiet_from"), self.quiet_start_spin)
+        form.addRow(tr("settings.quiet_to"), self.quiet_end_spin)
 
-        self.notify_method_combo = _combo(NOTIFY_METHODS, c.notify_method)
-        self.notify_duration_spin = _spin(3, 60, c.notify_duration_sec, " с")
-        form.addRow("Способ уведомлений:", self.notify_method_combo)
-        form.addRow("Показывать:", self.notify_duration_spin)
+        self.notify_method_combo = _combo(labels("notify_method", NOTIFY_METHODS), c.notify_method)
+        self.notify_duration_spin = _range_spin("notify_duration_sec", c.notify_duration_sec, tr("unit.s"))
+        form.addRow(tr("settings.notify_method"), self.notify_method_combo)
+        form.addRow(tr("settings.notify_duration"), self.notify_duration_spin)
+        self.notify_diag_label: Optional[QLabel] = None
         if self._notifier is not None:
-            test_btn = QPushButton("Отправить тестовое уведомление")
+            test_btn = QPushButton(tr("settings.notify_test"))
             test_btn.clicked.connect(self._send_test_notification)
-            self.notify_diag_label = QLabel(self._notifier.diagnostics())
-            self.notify_diag_label.setStyleSheet("color: gray;")
-            self.notify_diag_label.setWordWrap(True)
+            self.notify_diag_label = _hint(self._notifier.diagnostics())
             form.addRow("", test_btn)
             form.addRow(self.notify_diag_label)
-        help_label = QLabel(
-            "Если системные уведомления не появляются, проверьте в Windows: Параметры → Система → "
-            "Уведомления (включены для Power Monitor / Python), режим «Не беспокоить» / Фокусировка "
-            "внимания и автоправила для игр и полноэкранных приложений. Встроенные всплывающие окна "
-            "от этих настроек не зависят."
-        )
-        help_label.setWordWrap(True)
-        help_label.setStyleSheet("color: gray;")
-        form.addRow(help_label)
+        form.addRow(_hint(tr("settings.notify_help")))
         return tab
 
     def _send_test_notification(self) -> None:
@@ -346,49 +490,33 @@ class SettingsDialog(QDialog):
             channels = self._notifier.send_test()
         finally:
             self._notifier.config = saved
-        names = {"system": "системное", "builtin": "встроенное"}
-        sent = ", ".join(names[ch] for ch in channels) or "ничего"
-        self.notify_diag_label.setText(f"Отправлено: {sent}.\n{self._notifier.diagnostics()}")
+        sent = ", ".join(tr(f"channel.{ch}") for ch in channels) or tr("channel.none")
+        self.notify_diag_label.setText(
+            tr("settings.notify_sent", channels=sent) + "\n" + self._notifier.diagnostics()
+        )
 
     # --------------------------------------------------------------- preview
     def _overlay_widgets(self) -> list[QWidget]:
         return [
-            self.mode_combo,
-            self.theme_combo,
-            self.accent_picker,
-            self.bg_picker,
-            self.text_picker,
-            self.scale_slider,
-            self.opacity_slider,
-            self.bg_opacity_slider,
-            self.width_spin,
-            self.radius_spin,
-            self.border_check,
-            self.system_font_check,
-            self.font_combo,
-            self.show_status_check,
-            self.show_queue_check,
-            self.show_next_check,
-            self.show_hint_check,
-            self.show_seconds_check,
-            self.timeline_check,
-            self.timeline_hours_spin,
-            self.warn_spin,
-            self.overlay_vis_check,
-            self.on_top_check,
-            self.click_through_check,
-            self.lock_check,
-            self.anchor_combo,
-            self.margin_spin,
-            self.auto_hide_spin,
-        ]
+            self.mode_combo, self.opacity_slider, *self.overlay_look.widgets(),
+            self.show_status_check, self.show_queue_check, self.show_next_check, self.show_hint_check,
+            self.show_seconds_check, self.timeline_check, self.timeline_hours_spin, self.warn_spin,
+            self.overlay_vis_check, self.on_top_check, self.click_through_check, self.lock_check,
+            self.anchor_combo, self.margin_spin, self.auto_hide_spin,
+        ]  # fmt: skip
+
+    def _popup_widgets(self) -> list[QWidget]:
+        return [
+            *self.popup_look.widgets(),
+            self.popup_status_check, self.popup_day_bar_check,
+            self.popup_durations_check, self.popup_summary_check,
+        ]  # fmt: skip
 
     def _wire_preview(self) -> None:
         for w in self._overlay_widgets():
-            for sig in ("currentIndexChanged", "valueChanged", "toggled", "changed", "currentFontChanged"):
-                if hasattr(w, sig):
-                    getattr(w, sig).connect(self._on_overlay_changed)
-                    break
+            _signal_of(w).connect(self._on_overlay_changed)
+        for w in self._popup_widgets():
+            _signal_of(w).connect(self._on_popup_changed)
 
     def _on_overlay_changed(self, *_) -> None:
         self._sync_enabled()
@@ -396,11 +524,21 @@ class SettingsDialog(QDialog):
             self._collect(self._draft)
             self._preview(self._draft)
 
+    def _on_popup_changed(self, *_) -> None:
+        self._sync_enabled()
+        self._collect(self._draft)
+        self.popup_preview.apply_config(self._draft)
+        self._fit_popup_preview()
+
+    def _fit_popup_preview(self) -> None:
+        """Preview area as wide as the schedule window (capped; wider windows scroll)."""
+        self.popup_preview.adjustSize()
+        bar = self.popup_scroll.verticalScrollBar().sizeHint().width()
+        self.popup_scroll.setMinimumWidth(min(self.popup_preview.width(), 480) + bar + 8)
+
     def _sync_enabled(self) -> None:
-        custom = self.theme_combo.currentData() == "custom"
-        self.bg_picker.setEnabled(custom)
-        self.text_picker.setEnabled(custom)
-        self.font_combo.setEnabled(not self.system_font_check.isChecked())
+        self.overlay_look.sync_enabled()
+        self.popup_look.sync_enabled()
         self.timeline_hours_spin.setEnabled(
             self.timeline_check.isChecked() or self.mode_combo.currentData() == "bar"
         )
@@ -409,35 +547,30 @@ class SettingsDialog(QDialog):
     def _reset_look(self) -> None:
         defaults = replace(self.config)
         defaults.reset_overlay_look()
-        self._load_look(defaults)
+        _select(self.mode_combo, defaults.overlay_mode)
+        self.opacity_slider.setValue(defaults.overlay_opacity)
+        self.overlay_look.load(defaults)
+        self.show_status_check.setChecked(defaults.overlay_show_status)
+        self.show_queue_check.setChecked(defaults.overlay_show_queue)
+        self.show_next_check.setChecked(defaults.overlay_show_next)
+        self.show_hint_check.setChecked(defaults.overlay_show_hint)
+        self.show_seconds_check.setChecked(defaults.overlay_show_seconds)
+        self.timeline_check.setChecked(defaults.overlay_show_timeline)
+        self.timeline_hours_spin.setValue(defaults.overlay_timeline_hours)
+        self.warn_spin.setValue(defaults.overlay_warn_min)
 
-    def _load_look(self, c: AppConfig) -> None:
-        for combo, value in (
-            (self.mode_combo, c.overlay_mode),
-            (self.theme_combo, c.overlay_theme),
-        ):
-            combo.setCurrentIndex(max(0, combo.findData(value)))
-        self.accent_picker.set_value(c.overlay_accent_color)
-        self.bg_picker.set_value(c.overlay_bg_color)
-        self.text_picker.set_value(c.overlay_text_color)
-        self.scale_slider.setValue(c.overlay_scale)
-        self.opacity_slider.setValue(c.overlay_opacity)
-        self.bg_opacity_slider.setValue(c.overlay_bg_opacity)
-        self.width_spin.setValue(c.overlay_width)
-        self.radius_spin.setValue(c.overlay_corner_radius)
-        self.border_check.setChecked(c.overlay_border)
-        self.system_font_check.setChecked(not c.overlay_font_family)
-        self.show_status_check.setChecked(c.overlay_show_status)
-        self.show_queue_check.setChecked(c.overlay_show_queue)
-        self.show_next_check.setChecked(c.overlay_show_next)
-        self.show_hint_check.setChecked(c.overlay_show_hint)
-        self.show_seconds_check.setChecked(c.overlay_show_seconds)
-        self.timeline_check.setChecked(c.overlay_show_timeline)
-        self.timeline_hours_spin.setValue(c.overlay_timeline_hours)
-        self.warn_spin.setValue(c.overlay_warn_min)
+    def _reset_popup_look(self) -> None:
+        defaults = replace(self.config)
+        defaults.reset_popup_look()
+        self.popup_look.load(defaults)
+        self.popup_status_check.setChecked(defaults.popup_show_status)
+        self.popup_day_bar_check.setChecked(defaults.popup_show_day_bar)
+        self.popup_durations_check.setChecked(defaults.popup_show_durations)
+        self.popup_summary_check.setChecked(defaults.popup_show_summary)
 
     # ----------------------------------------------------------------- apply
     def _collect(self, c: AppConfig) -> None:
+        c.language = self.language_combo.currentData()
         c.region = self.region_combo.currentData()
         c.queue = self.queue_combo.currentText().strip()
         c.poll_interval_min = self.poll_spin.value()
@@ -445,19 +578,8 @@ class SettingsDialog(QDialog):
         c.min_charge_window_min = self.charge_min_spin.value()
 
         c.overlay_mode = self.mode_combo.currentData()
-        c.overlay_theme = self.theme_combo.currentData()
-        c.overlay_accent_color = self.accent_picker.value()
-        c.overlay_bg_color = self.bg_picker.value()
-        c.overlay_text_color = self.text_picker.value()
-        c.overlay_scale = self.scale_slider.value()
         c.overlay_opacity = self.opacity_slider.value()
-        c.overlay_bg_opacity = self.bg_opacity_slider.value()
-        c.overlay_width = self.width_spin.value()
-        c.overlay_corner_radius = self.radius_spin.value()
-        c.overlay_border = self.border_check.isChecked()
-        c.overlay_font_family = (
-            "" if self.system_font_check.isChecked() else self.font_combo.currentFont().family()
-        )
+        self.overlay_look.collect(c)
         c.overlay_show_status = self.show_status_check.isChecked()
         c.overlay_show_queue = self.show_queue_check.isChecked()
         c.overlay_show_next = self.show_next_check.isChecked()
@@ -474,6 +596,12 @@ class SettingsDialog(QDialog):
         c.overlay_anchor = self.anchor_combo.currentData()
         c.overlay_margin = self.margin_spin.value()
         c.overlay_auto_hide_min = self.auto_hide_spin.value()
+
+        self.popup_look.collect(c)
+        c.popup_show_status = self.popup_status_check.isChecked()
+        c.popup_show_day_bar = self.popup_day_bar_check.isChecked()
+        c.popup_show_durations = self.popup_durations_check.isChecked()
+        c.popup_show_summary = self.popup_summary_check.isChecked()
 
         c.tray_icon_style = self.tray_style_combo.currentData()
         c.remind_before_off_min = self.rem_off_spin.value()

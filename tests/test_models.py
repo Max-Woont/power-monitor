@@ -3,6 +3,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
+from power_monitor.i18n import set_language
 from power_monitor.models import (
     Interval,
     find_next_on_window_minutes,
@@ -58,7 +59,11 @@ class TestModels(unittest.TestCase):
                 datetime(2026, 11, 24, 12, 0, tzinfo=tz), datetime(2026, 11, 24, 14, 0, tzinfo=tz), "off"
             )
         ]
-        diff = summarize_diff(old, new)
+        set_language("ru")
+        try:
+            diff = summarize_diff(old, new)
+        finally:
+            set_language("en")
         self.assertIn("Добавлено", diff)
         self.assertIn("Убрано", diff)
 

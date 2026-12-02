@@ -182,3 +182,26 @@ def should_auto_hide(status: str, countdown: Optional[timedelta], threshold_min:
     if countdown is None:
         return True
     return countdown > timedelta(minutes=threshold_min)
+
+
+def timeline_segments(
+    intervals, start: datetime, end: datetime, x: float, width: float, min_width: float = 1.5
+) -> list[tuple[float, float, str]]:
+    """Horizontal ``(x1, x2, kind)`` spans of outage intervals within the window [start, end).
+
+    Spans are clipped to the window and never narrower than ``min_width`` px so short
+    intervals stay visible.
+    """
+    total = (end - start).total_seconds()
+    if total <= 0 or width <= 0:
+        return []
+    spans = []
+    for iv in intervals:
+        if iv.end <= start or iv.start >= end:
+            continue
+        x1 = x + (max(iv.start, start) - start).total_seconds() / total * width
+        x2 = x + (min(iv.end, end) - start).total_seconds() / total * width
+        if x2 - x1 < min_width:
+            x2 = min(x + width, x1 + min_width)
+        spans.append((x1, x2, iv.kind))
+    return spans

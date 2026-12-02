@@ -13,6 +13,7 @@ from typing import Optional
 from PySide6.QtWidgets import QSystemTrayIcon
 
 from power_monitor.config import AppConfig
+from power_monitor.i18n import tr
 
 log = logging.getLogger(__name__)
 
@@ -67,11 +68,14 @@ class NotificationManager:
         )
 
     def diagnostics(self) -> str:
+        def yes_no(flag: bool) -> str:
+            return tr("common.yes") if flag else tr("common.no")
+
         lines = [
-            f"ОС: {sys.platform}",
-            f"Системный трей доступен: {'да' if QSystemTrayIcon.isSystemTrayAvailable() else 'нет'}",
-            f"Трей поддерживает уведомления: {'да' if QSystemTrayIcon.supportsMessages() else 'нет'}",
-            f"Иконка в трее показана: {'да' if self.tray.isVisible() else 'нет'}",
+            tr("diag.os", value=sys.platform),
+            tr("diag.tray", value=yes_no(QSystemTrayIcon.isSystemTrayAvailable())),
+            tr("diag.messages", value=yes_no(QSystemTrayIcon.supportsMessages())),
+            tr("diag.visible", value=yes_no(self.tray.isVisible())),
         ]
         return "\n".join(lines)
 
@@ -116,8 +120,8 @@ class NotificationManager:
 
     def send_test(self) -> list[str]:
         return self.send(
-            "Power Monitor: тестовое уведомление",
-            "Если вы видите это сообщение, уведомления работают.",
+            tr("notify.test.title"),
+            tr("notify.test.body"),
             datetime.now().astimezone(),
             kind="info",
             force=True,

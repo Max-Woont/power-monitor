@@ -3,21 +3,24 @@
 from __future__ import annotations
 
 import json
+import logging
 
 import requests
 from PySide6.QtCore import QObject, Signal
 
-from power_monitor.config import STATE_CACHE_PATH
+from power_monitor import config
+from power_monitor.i18n import tr
+
+log = logging.getLogger(__name__)
 
 FEED_URL_TEMPLATE = "https://raw.githubusercontent.com/mrkaktuz/outages-data/data/{region}.json"
 
 # The feed is licensed CC BY 4.0 and must be credited in this exact form (see THIRD_PARTY_NOTICES.md).
 DATA_SOURCE_URL = "https://github.com/mrkaktuz/outages-data"
-DATA_ATTRIBUTION_HTML = (
-    f'Данные: outages-data, <a href="{DATA_SOURCE_URL}">{DATA_SOURCE_URL}</a> '
-    '(<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), '
-    "обработаны приложением"
-)
+
+
+def data_attribution_html() -> str:
+    return tr("data.attribution_html", url=DATA_SOURCE_URL)
 
 
 class FetchWorker(QObject):
@@ -34,21 +37,31 @@ class FetchWorker(QObject):
             resp = requests.get(url, timeout=15)
             resp.raise_for_status()
             data = resp.json()
-            STATE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-            STATE_CACHE_PATH.write_text(
-                json.dumps({"region": self.region, "data": data}, ensure_ascii=False),
-                encoding="utf-8",
-            )
-            self.finished.emit(data)
-        except Exception as exc:
+            if not isinstance(data, dict):
+                raise ValueError("unexpected feed format")
+        except Exception as exc:  # network, HTTP or JSON errors: keep working from the cache
             self.failed.emit(str(exc))
+            return
+        save_cached_data(self.region, data)
+        self.finished.emit(data)
+
+
+def save_cached_data(region: str, data: dict) -> None:
+    """Best effort: a read-only or full disk must not turn a successful download into an error."""
+    try:
+        config.STATE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        config.STATE_CACHE_PATH.write_text(
+            json.dumps({"region": region, "data": data}, ensure_ascii=False), encoding="utf-8"
+        )
+    except OSError as exc:
+        log.warning("Could not write cache %s: %s", config.STATE_CACHE_PATH, exc)
 
 
 def load_cached_data(region: str) -> dict | None:
-    if not STATE_CACHE_PATH.exists():
+    if not config.STATE_CACHE_PATH.exists():
         return None
     try:
-        cached = json.loads(STATE_CACHE_PATH.read_text(encoding="utf-8"))
+        cached = json.loads(config.STATE_CACHE_PATH.read_text(encoding="utf-8"))
         if cached.get("region") == region and isinstance(cached.get("data"), dict):
             return cached["data"]
     except Exception:

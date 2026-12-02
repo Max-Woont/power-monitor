@@ -9,58 +9,31 @@ import re
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
+from power_monitor.i18n import LANGUAGE_CHOICES
+
 CONFIG_DIR = Path.home() / ".power_monitor"
 CONFIG_PATH = CONFIG_DIR / "config.json"
 STATE_CACHE_PATH = CONFIG_DIR / "state_cache.json"
 
-REGIONS = {
-    "mykolaiv": "Миколаївська область (off.energy.mk.ua)",
-    "dtek-kem": "м. Київ (ДТЕК КЕМ)",
-    "dtek-krem": "Київська область (ДТЕК КРЕМ)",
-    "dtek-dnem": "Дніпропетровська область (ДТЕК ДНЕМ)",
-    "dtek-oem": "Одеська область (ДТЕК ОЕМ)",
-    "ztoe": "Житомирська область (Житомиробленерго)",
-}
-
-# Display modes of the floating overlay.
-OVERLAY_MODES = {
-    "full": "Полный (карточка)",
-    "compact": "Компактный (одна строка)",
-    "minimal": "Минимальный (только таймер)",
-    "ring": "Кольцо прогресса",
-    "bar": "Полоса-шкала",
-}
-
-OVERLAY_THEMES = {
-    "dark": "Тёмная",
-    "light": "Светлая",
-    "status": "Цвет статуса",
-    "custom": "Своя (цвета ниже)",
-}
-
-OVERLAY_ANCHORS = {
-    "free": "Свободно (перетаскивание)",
-    "top-left": "Сверху слева",
-    "top-center": "Сверху по центру",
-    "top-right": "Сверху справа",
-    "bottom-left": "Снизу слева",
-    "bottom-center": "Снизу по центру",
-    "bottom-right": "Снизу справа",
-}
-
-NOTIFY_METHODS = {
-    "system": "Системные (Windows / ОС)",
-    "builtin": "Встроенные всплывающие окна",
-    "both": "Системные и встроенные",
-}
-
-TRAY_ICON_STYLES = {
-    "bolt_badge": "Бейдж с молнией (⚡)",
-    "battery": "Батарея",
-}
+# Option keys; their display names are translated with i18n.labels("<prefix>", KEYS).
+REGIONS = ("mykolaiv", "dtek-kem", "dtek-krem", "dtek-dnem", "dtek-oem", "ztoe")  # prefix "region"
+OVERLAY_MODES = ("full", "compact", "minimal", "ring", "bar")  # prefix "overlay_mode"
+THEMES = ("dark", "light", "status", "custom")  # prefix "theme" (overlay and schedule window)
+OVERLAY_THEMES = THEMES
+OVERLAY_ANCHORS = (
+    "free",
+    "top-left",
+    "top-center",
+    "top-right",
+    "bottom-left",
+    "bottom-center",
+    "bottom-right",
+)  # prefix "anchor"
+NOTIFY_METHODS = ("system", "builtin", "both")  # prefix "notify_method"
+TRAY_ICON_STYLES = ("bolt_badge", "battery")  # prefix "tray_style"
 
 # Field name -> (min, max) for integer settings; out-of-range values are clamped on load.
-_INT_RANGES: dict[str, tuple[int, int]] = {
+INT_RANGES: dict[str, tuple[int, int]] = {
     "poll_interval_min": (1, 60),
     "remind_before_off_min": (0, 60),
     "remind_before_on_min": (0, 60),
@@ -77,27 +50,41 @@ _INT_RANGES: dict[str, tuple[int, int]] = {
     "overlay_warn_min": (0, 120),
     "overlay_auto_hide_min": (0, 720),
     "notify_duration_sec": (3, 60),
+    "popup_bg_opacity": (40, 100),
+    "popup_scale": (75, 200),
+    "popup_width": (280, 560),
+    "popup_corner_radius": (0, 24),
     "overlay_x": (-10000, 10000),
     "overlay_y": (-10000, 10000),
 }
 
 # Field name -> allowed values for enumerated settings; unknown values fall back to the default.
 _CHOICES: dict[str, tuple[str, ...]] = {
-    "region": tuple(REGIONS),
-    "tray_icon_style": tuple(TRAY_ICON_STYLES),
-    "notify_method": tuple(NOTIFY_METHODS),
-    "overlay_mode": tuple(OVERLAY_MODES),
-    "overlay_theme": tuple(OVERLAY_THEMES),
-    "overlay_anchor": tuple(OVERLAY_ANCHORS),
+    "language": LANGUAGE_CHOICES,
+    "region": REGIONS,
+    "tray_icon_style": TRAY_ICON_STYLES,
+    "notify_method": NOTIFY_METHODS,
+    "overlay_mode": OVERLAY_MODES,
+    "overlay_theme": THEMES,
+    "overlay_anchor": OVERLAY_ANCHORS,
+    "popup_theme": THEMES,
 }
 
 # Colour fields accept "#rrggbb" or "" (= use the theme / status colour).
-_COLOR_FIELDS = ("overlay_bg_color", "overlay_text_color", "overlay_accent_color")
+_COLOR_FIELDS = (
+    "overlay_bg_color",
+    "overlay_text_color",
+    "overlay_accent_color",
+    "popup_bg_color",
+    "popup_text_color",
+    "popup_accent_color",
+)
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 @dataclass
 class AppConfig:
+    language: str = "auto"  # "auto" | "uk" | "ru" | "en"
     region: str = "mykolaiv"
     queue: str = "4.2"
     poll_interval_min: int = 5
@@ -109,7 +96,6 @@ class AppConfig:
     quiet_hours_enabled: bool = True
     quiet_start_hour: int = 23
     quiet_end_hour: int = 7
-    silent_tomorrow_notify: bool = True
     min_charge_window_min: int = 60  # ALLPOWERS R1500 Lite full charge ~60 min
     notify_method: str = "system"  # "system" | "builtin" | "both"; see NOTIFY_METHODS
     notify_duration_sec: int = 8
@@ -152,6 +138,22 @@ class AppConfig:
     overlay_timeline_hours: int = 12
     overlay_warn_min: int = 10  # highlight the timer during the last N minutes; 0 = off
 
+    # Schedule window (opened from the tray)
+    popup_theme: str = "dark"
+    popup_accent_color: str = ""  # "" = colour of current status
+    popup_bg_color: str = ""
+    popup_text_color: str = ""
+    popup_bg_opacity: int = 97
+    popup_scale: int = 100
+    popup_width: int = 340
+    popup_corner_radius: int = 12
+    popup_border: bool = True
+    popup_font_family: str = ""
+    popup_show_status: bool = True
+    popup_show_day_bar: bool = True
+    popup_show_durations: bool = True
+    popup_show_summary: bool = True
+
     @classmethod
     def load(cls) -> AppConfig:
         if CONFIG_PATH.exists():
@@ -186,7 +188,7 @@ class AppConfig:
 
     def sanitize(self) -> None:
         defaults = type(self)()
-        for name, (lo, hi) in _INT_RANGES.items():
+        for name, (lo, hi) in INT_RANGES.items():
             setattr(self, name, max(lo, min(hi, int(getattr(self, name)))))
         for name, choices in _CHOICES.items():
             if getattr(self, name) not in choices:
@@ -212,6 +214,13 @@ class AppConfig:
         }
         for f in fields(self):
             if f.name.startswith("overlay_") and f.name not in keep:
+                setattr(self, f.name, getattr(defaults, f.name))
+
+    def reset_popup_look(self) -> None:
+        """Restores every schedule window setting to defaults."""
+        defaults = type(self)()
+        for f in fields(self):
+            if f.name.startswith("popup_"):
                 setattr(self, f.name, getattr(defaults, f.name))
 
     def save(self) -> None:

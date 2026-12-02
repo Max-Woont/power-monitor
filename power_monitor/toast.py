@@ -14,6 +14,8 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QWidget
 
+from power_monitor.i18n import tr
+
 _WIDTH = 330
 _PAD = 14
 _GAP = 10
@@ -30,7 +32,7 @@ class ToastWidget(QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Нажмите, чтобы закрыть")
+        self.setToolTip(tr("toast.click_to_close"))
         self._title = title
         self._message = message
         self._accent = QColor(accent)

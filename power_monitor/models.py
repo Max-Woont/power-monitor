@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
 
+from power_monitor.i18n import tr
+
 STATUS_COLORS = {
     "on": "#22c55e",
     "off": "#ef4444",
@@ -15,12 +17,11 @@ STATUS_COLORS = {
     "unknown": "#6b7280",
 }
 
-STATUS_LABELS = {
-    "on": "Свет есть",
-    "off": "Отключение",
-    "possible": "Жёлтая зона",
-    "unknown": "Нет данных",
-}
+STATUSES = ("on", "off", "possible", "unknown")
+
+
+def status_label(status: str) -> str:
+    return tr(f"status.{status if status in STATUSES else 'unknown'}")
 
 
 @dataclass(frozen=True)
@@ -77,10 +78,10 @@ def summarize_diff(old_intervals: list[Interval], new_intervals: list[Interval])
     removed = sorted(old_set - new_set)
     parts: list[str] = []
     if added:
-        parts.append("Добавлено: " + ", ".join(f"{s}–{e}" for s, e, _ in added[:3]))
+        parts.append(tr("diff.added", items=", ".join(f"{s}–{e}" for s, e, _ in added[:3])))
     if removed:
-        parts.append("Убрано: " + ", ".join(f"{s}–{e}" for s, e, _ in removed[:3]))
-    return "; ".join(parts) if parts else "Обновлены детали расписания."
+        parts.append(tr("diff.removed", items=", ".join(f"{s}–{e}" for s, e, _ in removed[:3])))
+    return "; ".join(parts) if parts else tr("diff.details")
 
 
 def format_duration(delta: Optional[timedelta]) -> str:
@@ -122,3 +123,32 @@ def current_period(
     prev_end = max((iv.end for iv in intervals if iv.end <= now), default=None)
     next_start = min((iv.start for iv in intervals if iv.start > now), default=None)
     return prev_end, next_start, None
+
+
+@dataclass(frozen=True)
+class StatusInfo:
+    """What is happening now and what happens next, for a list of outage intervals."""
+
+    status: str  # "on" | "off" | "possible" | "unknown"
+    next_change: Optional[datetime]  # when the status changes next (None if nothing is scheduled)
+    next_kind: str  # status after the change: "on" | "off" | "possible" | ""
+    countdown: Optional[timedelta]
+
+
+def compute_status(intervals: list[Interval], now: datetime) -> StatusInfo:
+    if not intervals:
+        return StatusInfo("unknown", None, "", None)
+    current = next((iv for iv in intervals if iv.start <= now < iv.end), None)
+    if current is not None:
+        return StatusInfo(current.kind, current.end, "on", current.end - now)
+    future = [iv for iv in intervals if iv.start > now]
+    if future:
+        return StatusInfo("on", future[0].start, future[0].kind, future[0].start - now)
+    return StatusInfo("on", None, "", None)
+
+
+def next_event_text(info: StatusInfo) -> str:
+    if info.next_change is None:
+        return tr("next.none") if info.status != "unknown" else tr("overlay.no_queue_data")
+    time = info.next_change.strftime("%H:%M")
+    return tr("next.on_at", time=time) if info.next_kind == "on" else tr("next.off_at", time=time)

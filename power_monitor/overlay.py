@@ -12,12 +12,13 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Optional
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
-from power_monitor.config import OVERLAY_MODES, OVERLAY_THEMES, AppConfig
-from power_monitor.models import STATUS_COLORS, STATUS_LABELS, Interval, current_period
+from power_monitor.config import OVERLAY_MODES, THEMES, AppConfig
+from power_monitor.i18n import labels, tr
+from power_monitor.models import STATUS_COLORS, Interval, current_period, status_label
 from power_monitor.overlay_style import (
     WARNING_COLOR,
     Palette,
@@ -29,6 +30,7 @@ from power_monitor.overlay_style import (
     should_auto_hide,
     snap_to_edges,
 )
+from power_monitor.painting import draw_timeline
 
 _MONO_FAMILIES = ["Cascadia Mono", "Consolas", "SF Mono", "Menlo", "DejaVu Sans Mono", "monospace"]
 _SCALE_PRESETS = (75, 100, 125, 150, 200)
@@ -51,7 +53,7 @@ class OverlayWidget(QWidget):
 
         self._status = "unknown"
         self._countdown: Optional[timedelta] = None
-        self._next_text = "Ожидание данных"
+        self._next_text = tr("overlay.waiting")
         self._hint = ""
         self._intervals: list[Interval] = []
         self._now = datetime.now().astimezone()
@@ -161,10 +163,10 @@ class OverlayWidget(QWidget):
         return _qcolor(pal.warning) if self._is_warning() else _qcolor(pal.text)
 
     def _status_text(self) -> str:
-        return STATUS_LABELS.get(self._status, "Неизвестно")
+        return status_label(self._status)
 
     def _queue_text(self) -> str:
-        return f"Оч. {self.config.queue}"
+        return tr("queue.short", queue=self.config.queue)
 
     def _radius(self, height: float) -> float:
         return min(self.config.overlay_corner_radius * self._s, height / 2)
@@ -410,36 +412,8 @@ class OverlayWidget(QWidget):
         alpha: int = 255,
         ticks: bool = False,
     ) -> None:
-        radius = rect.height() / 2 if radius is None else radius
-        horizon = timedelta(hours=self.config.overlay_timeline_hours)
-        start, end = self._now, self._now + horizon
-        total = horizon.total_seconds()
-
-        p.save()
-        p.setPen(Qt.NoPen)
-        on = QColor(STATUS_COLORS["on"])
-        on.setAlpha(alpha)
-        p.setBrush(on)
-        p.drawRoundedRect(rect, radius, radius)
-        for iv in self._intervals:
-            if iv.end <= start or iv.start >= end:
-                continue
-            x1 = rect.x() + (max(iv.start, start) - start).total_seconds() / total * rect.width()
-            x2 = rect.x() + (min(iv.end, end) - start).total_seconds() / total * rect.width()
-            color = QColor(STATUS_COLORS.get(iv.kind, STATUS_COLORS["off"]))
-            color.setAlpha(alpha)
-            p.setBrush(color)
-            seg = QRectF(x1, rect.y(), max(2.0, x2 - x1), rect.height())
-            p.drawRoundedRect(seg, min(radius, seg.width() / 2), min(radius, seg.height() / 2))
-        if ticks:
-            p.setPen(QPen(QColor(255, 255, 255, 70), 1))
-            first_hour = (start + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
-            t = first_hour
-            while t < end:
-                x = rect.x() + (t - start).total_seconds() / total * rect.width()
-                p.drawLine(QPointF(x, rect.bottom() - rect.height() * 0.3), QPointF(x, rect.bottom()))
-                t += timedelta(hours=1)
-        p.restore()
+        end = self._now + timedelta(hours=self.config.overlay_timeline_hours)
+        draw_timeline(p, rect, self._intervals, self._now, end, radius, alpha, tick_hours=1 if ticks else 0)
 
     def paintEvent(self, event) -> None:  # noqa: N802
         pal = self._palette()
@@ -535,21 +509,21 @@ class OverlayWidget(QWidget):
                 group.addAction(act)
                 sub.addAction(act)
 
-        radio_submenu("Режим", "overlay_mode", OVERLAY_MODES)
-        radio_submenu("Тема", "overlay_theme", OVERLAY_THEMES)
-        radio_submenu("Масштаб", "overlay_scale", {v: f"{v} %" for v in _SCALE_PRESETS})
+        radio_submenu(tr("menu.mode"), "overlay_mode", labels("overlay_mode", OVERLAY_MODES))
+        radio_submenu(tr("menu.theme"), "overlay_theme", labels("theme", THEMES))
+        radio_submenu(tr("menu.scale"), "overlay_scale", {v: f"{v} %" for v in _SCALE_PRESETS})
         menu.addSeparator()
         for field, label in (
-            ("overlay_show_timeline", "Шкала времени"),
-            ("overlay_show_seconds", "Секунды в таймере"),
-            ("overlay_lock_position", "Закрепить позицию"),
-            ("overlay_always_on_top", "Поверх всех окон"),
+            ("overlay_show_timeline", tr("menu.timeline")),
+            ("overlay_show_seconds", tr("menu.seconds")),
+            ("overlay_lock_position", tr("menu.lock")),
+            ("overlay_always_on_top", tr("menu.on_top")),
         ):
             act = QAction(label, menu, checkable=True, checked=getattr(cfg, field))
             act.triggered.connect(lambda checked, f=field: setter(f, checked)())
             menu.addAction(act)
         menu.addSeparator()
-        settings = menu.addAction("Настройки оверлея…")
+        settings = menu.addAction(tr("menu.overlay_settings"))
         settings.triggered.connect(self.settings_requested.emit)
-        hide = menu.addAction("Скрыть оверлей")
+        hide = menu.addAction(tr("menu.hide_overlay"))
         hide.triggered.connect(setter("overlay_visible", False))

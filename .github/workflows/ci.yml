@@ -37,5 +37,5 @@ jobs:
       - name: Qt system libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
-      - run: pip install -r requirements.txt pytest
-      - run: python -m pytest -v
+      - run: pip install -r requirements.txt pytest pytest-cov
+      - run: python -m pytest -v --cov=power_monitor --cov-report=term-missing
