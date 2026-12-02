@@ -85,6 +85,7 @@ _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 @dataclass
 class AppConfig:
     language: str = "auto"  # "auto" | "uk" | "ru" | "en"
+    autostart: bool = False  # start when the user signs in (see autostart.py)
     region: str = "mykolaiv"
     queue: str = "4.2"
     poll_interval_min: int = 5

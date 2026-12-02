@@ -172,3 +172,17 @@ def test_dialog_builds_in_every_language(make_dialog, lang):
     tab = dlg.tabs.widget(dlg.TAB_POPUP)
     assert tab.minimumSizeHint().width() <= dlg.tabs.width(), "the schedule window tab is not clipped"
     dlg.close()
+
+
+def test_autostart_checkbox(make_dialog, monkeypatch):
+    from power_monitor import autostart
+
+    cfg = AppConfig(autostart=False)
+    dlg = make_dialog(cfg)
+    assert dlg.autostart_check.isEnabled()
+    dlg.autostart_check.setChecked(True)
+    dlg.apply_to_config()
+    assert cfg.autostart is True
+
+    monkeypatch.setattr(autostart, "_platform", lambda: "")
+    assert not make_dialog().autostart_check.isEnabled()

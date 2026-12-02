@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Max-Woont
 """Application logic: status changes, reminders, tooltip, settings and the tray menu.
 
-The app is created with ``autostart=False`` (no timers, no network) and a fake notifier.
+The app is created with ``start=False`` (no timers, no network) and a fake notifier.
 """
 
 from datetime import timedelta
@@ -53,7 +53,7 @@ def make_app(qapp, schedule):
         config = AppConfig(**cfg)
         if cached:
             save_cached_data(config.region, raw_feed(schedule))
-        app = PowerMonitorApp(qapp, config, autostart=False)
+        app = PowerMonitorApp(qapp, config, start=False)
         app.notifier = FakeNotifier()
         apps.append(app)
         return app
@@ -219,3 +219,24 @@ def test_apply_language_auto_uses_system_locale(qapp, monkeypatch):
     monkeypatch.setattr(app_module.QLocale, "system", lambda: app_module.QLocale("uk_UA"))
     assert app_module.apply_language("auto") == "uk"
     assert app_module.apply_language("ru") == "ru"
+
+
+def test_autostart_follows_settings(make_app, fake_autostart):
+    from power_monitor import autostart
+
+    app = make_app()
+    app.config.autostart = True
+    app.apply_settings()
+    assert fake_autostart.command == autostart.launch_command()
+    app.config.autostart = False
+    app.apply_settings()
+    assert fake_autostart.command is None
+    assert app.notifier.sent == []
+
+
+def test_autostart_failure_is_reported(make_app, fake_autostart):
+    app = make_app()
+    fake_autostart.fail = True
+    app.config.autostart = True
+    app.apply_settings()
+    assert [s[1] for s in app.notifier.sent] == [tr("notify.autostart_failed")]

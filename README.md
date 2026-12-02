@@ -69,6 +69,8 @@ Do Not Disturb / Focus rules, or switch to the built-in pop-ups.
 
 - **Regions:** Mykolaiv region (off.energy.mk.ua), Kyiv city, Kyiv, Dnipropetrovsk, Odesa and Zhytomyr regions.
 - **Language:** Settings → **Region and data** → Language (system language by default).
+- **Autostart:** Settings → **Region and data** → "Start when I sign in to the computer" (off by default;
+  per user, no admin rights needed).
 - **Power station hint:** a warning when the next window with power is shorter than you need to charge.
 - **Works offline:** the last downloaded schedule is cached and the countdown continues without network.
 - Settings live in `~/.power_monitor/config.json`, the log in `~/.power_monitor/power_monitor.log`.

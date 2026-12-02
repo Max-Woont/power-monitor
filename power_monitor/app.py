@@ -10,7 +10,7 @@ from PySide6.QtCore import QLibraryInfo, QLocale, QThread, QTimer, QTranslator
 from PySide6.QtGui import QAction, QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QSystemTrayIcon
 
-from power_monitor import i18n
+from power_monitor import autostart, i18n
 from power_monitor.config import AppConfig
 from power_monitor.i18n import tr
 from power_monitor.models import (
@@ -55,9 +55,7 @@ def apply_language(setting: str) -> str:
 
 
 class PowerMonitorApp:
-    def __init__(
-        self, qt_app: QApplication, config: Optional[AppConfig] = None, autostart: bool = True
-    ) -> None:
+    def __init__(self, qt_app: QApplication, config: Optional[AppConfig] = None, start: bool = True) -> None:
         self.qt_app = qt_app
         self.config = config or AppConfig.load()
         apply_language(self.config.language)
@@ -88,7 +86,8 @@ class PowerMonitorApp:
         self.ui_timer = QTimer()
         self.ui_timer.timeout.connect(self.tick_ui)
         self.tick_ui()
-        if autostart:
+        if start:
+            self._sync_autostart()  # also repairs the entry if the exe was moved
             self.poll_timer.start(self.config.poll_interval_min * 60 * 1000)
             self.ui_timer.start(1000)
             self.fetch_schedule()
@@ -180,7 +179,14 @@ class PowerMonitorApp:
             language_changed=self.config.language != old_language, region_changed=region_changed
         )
 
+    def _sync_autostart(self) -> None:
+        if not autostart.sync(self.config.autostart):
+            self.notifier.send(
+                tr("settings.autostart"), tr("notify.autostart_failed"), self._now(), force=True
+            )
+
     def apply_settings(self, language_changed: bool = False, region_changed: bool = False) -> None:
+        self._sync_autostart()
         if language_changed:
             apply_language(self.config.language)
             self._build_tray_menu()

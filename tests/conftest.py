@@ -9,8 +9,8 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from power_monitor import autostart, i18n  # noqa: E402
 from power_monitor import config as config_module  # noqa: E402
-from power_monitor import i18n  # noqa: E402
 from power_monitor.models import Interval  # noqa: E402
 
 TZ = timezone(timedelta(hours=2))
@@ -25,6 +25,36 @@ def isolated_config(tmp_path, monkeypatch):
     i18n.set_language("en")
     yield tmp_path
     i18n.set_language("en")
+
+
+class MemoryAutostart:
+    """Stands in for the registry / ~/.config/autostart so tests never change the real system."""
+
+    def __init__(self):
+        self.command = None
+        self.fail = False
+
+    def read(self):
+        return self.command
+
+    def write(self, command):
+        if self.fail:
+            raise PermissionError("denied")
+        self.command = command
+
+    def delete(self):
+        if self.fail:
+            raise PermissionError("denied")
+        self.command = None
+
+
+@pytest.fixture(autouse=True)
+def fake_autostart(monkeypatch):
+    store = MemoryAutostart()
+    backend = (store.read, store.write, store.delete)
+    monkeypatch.setattr(autostart, "_BACKENDS", {"windows": backend, "linux": backend, "test": backend})
+    monkeypatch.setattr(autostart, "_platform", lambda: "test")
+    return store
 
 
 @pytest.fixture(scope="session")

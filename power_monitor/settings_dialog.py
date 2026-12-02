@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from power_monitor import autostart
 from power_monitor.config import (
     INT_RANGES,
     NOTIFY_METHODS,
@@ -309,8 +310,13 @@ class SettingsDialog(QDialog):
         self.poll_spin = _range_spin("poll_interval_min", c.poll_interval_min, tr("unit.min"))
         self.charge_min_spin = _range_spin("min_charge_window_min", c.min_charge_window_min, tr("unit.min"))
         self.possible_as_off_check = _check(tr("settings.possible_as_off"), c.treat_possible_as_off)
+        self.autostart_check = _check(tr("settings.autostart"), c.autostart)
         form.addRow(tr("settings.language"), self.language_combo)
         form.addRow("", _hint(tr("settings.language_hint")))
+        form.addRow("", self.autostart_check)
+        if not autostart.is_supported():
+            self.autostart_check.setEnabled(False)
+            form.addRow("", _hint(tr("settings.autostart_unsupported")))
         form.addRow(tr("settings.region"), self.region_combo)
         form.addRow(tr("settings.queue"), self.queue_combo)
         form.addRow(tr("settings.poll"), self.poll_spin)
@@ -571,6 +577,7 @@ class SettingsDialog(QDialog):
     # ----------------------------------------------------------------- apply
     def _collect(self, c: AppConfig) -> None:
         c.language = self.language_combo.currentData()
+        c.autostart = self.autostart_check.isChecked()
         c.region = self.region_combo.currentData()
         c.queue = self.queue_combo.currentText().strip()
         c.poll_interval_min = self.poll_spin.value()
