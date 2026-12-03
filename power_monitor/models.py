@@ -140,15 +140,32 @@ def compute_status(intervals: list[Interval], now: datetime) -> StatusInfo:
         return StatusInfo("unknown", None, "", None)
     current = next((iv for iv in intervals if iv.start <= now < iv.end), None)
     if current is not None:
-        return StatusInfo(current.kind, current.end, "on", current.end - now)
+        # The next status is whatever starts right where this interval ends: a possible outage
+        # can run straight into a definite one (and vice versa) without power in between.
+        following = next(
+            (iv for iv in intervals if iv.start == current.end and iv.kind != current.kind), None
+        )
+        next_kind = following.kind if following is not None else "on"
+        return StatusInfo(current.kind, current.end, next_kind, current.end - now)
     future = [iv for iv in intervals if iv.start > now]
     if future:
         return StatusInfo("on", future[0].start, future[0].kind, future[0].start - now)
     return StatusInfo("on", None, "", None)
 
 
+def status_short_label(status: str) -> str:
+    """Compact status name for the overlay and the schedule window header."""
+    return tr(f"status_short.{status if status in STATUSES else 'unknown'}")
+
+
 def next_event_text(info: StatusInfo) -> str:
     if info.next_change is None:
         return tr("next.none") if info.status != "unknown" else tr("overlay.no_queue_data")
     time = info.next_change.strftime("%H:%M")
-    return tr("next.on_at", time=time) if info.next_kind == "on" else tr("next.off_at", time=time)
+    if info.next_kind == "on":
+        return tr("next.on_at", time=time)
+    if info.next_kind == "possible":
+        # Definite outage turning into a possible one: power may come back here.
+        key = "next.maybe_on_at" if info.status == "off" else "next.possible_at"
+        return tr(key, time=time)
+    return tr("next.off_at", time=time)

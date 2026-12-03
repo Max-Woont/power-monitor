@@ -51,7 +51,7 @@ def test_status_between_outages(day, schedule):
     assert info.status == "on"
     assert info.next_change == at(day, 13)
     assert info.next_kind == "possible"
-    assert next_event_text(info) == tr("next.off_at", time="13:00")
+    assert next_event_text(info) == tr("next.possible_at", time="13:00")
 
 
 def test_status_boundaries_are_half_open(day, schedule):
@@ -150,3 +150,39 @@ def test_schedule_hash_only_depends_on_the_queue():
     b = {**a, "updated": "something else", "schedules": {**a["schedules"], "1.1": {"intervals": []}}}
     assert compute_schedule_hash(a, "4.2") == compute_schedule_hash(b, "4.2")
     assert compute_schedule_hash(a, "4.2") != compute_schedule_hash(_raw([]), "4.2")
+
+
+def test_possible_running_into_outage(day):
+    """Yellow zone 12-14 straight into red 14-16: next comes the outage, not power."""
+    ivs = make_intervals(day, [(12, 14, "possible"), (14, 16, "off")])
+    info = compute_status(ivs, at(day, 13))
+    assert (info.status, info.next_kind, info.next_change) == ("possible", "off", at(day, 14))
+    assert next_event_text(info) == tr("next.off_at", time="14:00")
+    info = compute_status(ivs, at(day, 15))
+    assert (info.status, info.next_kind, info.next_change) == ("off", "on", at(day, 16))
+    assert next_event_text(info) == tr("next.on_at", time="16:00")
+
+
+def test_outage_running_into_possible(day):
+    ivs = make_intervals(day, [(8, 10, "off"), (10, 12, "possible")])
+    info = compute_status(ivs, at(day, 9))
+    assert (info.next_kind, info.next_change) == ("possible", at(day, 10))
+    assert next_event_text(info) == tr("next.maybe_on_at", time="10:00")
+    info = compute_status(ivs, at(day, 11))
+    assert next_event_text(info) == tr("next.on_at", time="12:00")
+
+
+def test_gap_after_possible_means_power(day):
+    ivs = make_intervals(day, [(12, 14, "possible"), (15, 16, "off")])
+    info = compute_status(ivs, at(day, 13))
+    assert (info.next_kind, info.next_change) == ("on", at(day, 14))
+
+
+def test_short_status_labels_fit_the_overlay():
+    from power_monitor.i18n import CATALOGS, set_language
+    from power_monitor.models import STATUSES, status_short_label
+
+    for lang in CATALOGS:
+        set_language(lang)
+        for status in STATUSES:
+            assert len(status_short_label(status)) <= 12, (lang, status)

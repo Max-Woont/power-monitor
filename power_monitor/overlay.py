@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from power_monitor.config import OVERLAY_MODES, THEMES, AppConfig
 from power_monitor.i18n import labels, tr
-from power_monitor.models import STATUS_COLORS, Interval, current_period, status_label
+from power_monitor.models import STATUS_COLORS, STATUSES, Interval, current_period, status_short_label
 from power_monitor.overlay_style import (
     WARNING_COLOR,
     Palette,
@@ -163,7 +163,7 @@ class OverlayWidget(QWidget):
         return _qcolor(pal.warning) if self._is_warning() else _qcolor(pal.text)
 
     def _status_text(self) -> str:
-        return status_label(self._status)
+        return status_short_label(self._status)
 
     def _queue_text(self) -> str:
         return tr("queue.short", queue=self.config.queue)
@@ -234,7 +234,13 @@ class OverlayWidget(QWidget):
                 x += 2 * r + self._px(8)
                 p.setFont(f_status)
                 p.setPen(_qcolor(pal.text))
-                p.drawText(QRectF(x, y, inner_w, row_h), Qt.AlignLeft | Qt.AlignVCenter, self._status_text())
+                avail = pad_h + inner_w - x  # keep the status clear of the queue number on the right
+                if cfg.overlay_show_queue:
+                    avail -= QFontMetrics(self._font(12)).horizontalAdvance(self._queue_text()) + self._px(8)
+                text = QFontMetrics(f_status).elidedText(
+                    self._status_text(), Qt.ElideRight, int(max(0, avail))
+                )
+                p.drawText(QRectF(x, y, max(0.0, avail), row_h), Qt.AlignLeft | Qt.AlignVCenter, text)
             if cfg.overlay_show_queue:
                 p.setFont(self._font(12))
                 p.setPen(_qcolor(pal.muted))
@@ -267,15 +273,28 @@ class OverlayWidget(QWidget):
         if cfg.overlay_show_timeline:
             self._draw_timeline(p, QRectF(pad_h, y, inner_w, self._px(10)), pal)
 
-    def _compact_parts(self) -> list[tuple[str, QFont, str]]:
-        """(text, font, role) for the compact row, left to right."""
+    def _compact_parts(self) -> list[tuple[str, QFont, str, int]]:
+        """(text, font, role, slot width) for the compact row, left to right.
+
+        The status slot is as wide as the longest status name, so the overlay keeps its size
+        when the status changes.
+        """
         cfg = self.config
-        parts: list[tuple[str, QFont, str]] = []
+        parts: list[tuple[str, QFont, str, int]] = []
         if cfg.overlay_show_status:
-            parts.append((self._status_text(), self._font(12, bold=True), "text"))
-        parts.append((self._timer_sample(), self._font(15, bold=True, mono=True), "timer"))
+            font = self._font(12, bold=True)
+            fm = QFontMetrics(font)
+            slot = max(fm.horizontalAdvance(status_short_label(s)) for s in STATUSES)
+            parts.append((self._status_text(), font, "text", slot))
+        font = self._font(15, bold=True, mono=True)
+        parts.append(
+            (self._timer_sample(), font, "timer", QFontMetrics(font).horizontalAdvance(self._timer_sample()))
+        )
         if cfg.overlay_show_queue:
-            parts.append((self._queue_text(), self._font(11), "muted"))
+            font = self._font(11)
+            parts.append(
+                (self._queue_text(), font, "muted", QFontMetrics(font).horizontalAdvance(self._queue_text()))
+            )
         return parts
 
     def _measure_compact(self) -> tuple[int, int]:
@@ -283,8 +302,8 @@ class OverlayWidget(QWidget):
         gap = self._px(8)
         dot = self._px(8)
         width = self._px(12) * 2 + dot + gap
-        width += sum(QFontMetrics(f).horizontalAdvance(t) for t, f, _ in parts) + gap * (len(parts) - 1)
-        height = max(QFontMetrics(f).height() for _, f, _ in parts) + self._px(8) * 2
+        width += sum(w for _, _, _, w in parts) + gap * (len(parts) - 1)
+        height = max(QFontMetrics(f).height() for _, f, _, _ in parts) + self._px(8) * 2
         if self.config.overlay_show_timeline:
             height += self._px(6)
         return width, height
@@ -292,15 +311,14 @@ class OverlayWidget(QWidget):
     def _paint_compact(self, p: QPainter, pal: Palette) -> None:
         parts = self._compact_parts()
         pad_h, pad_v, gap = self._px(12), self._px(8), self._px(8)
-        row_h = max(QFontMetrics(f).height() for _, f, _ in parts)
+        row_h = max(QFontMetrics(f).height() for _, f, _, _ in parts)
         x = float(pad_h)
         dot = self._px(8)
         p.setPen(Qt.NoPen)
         p.setBrush(_qcolor(pal.accent))
         p.drawEllipse(QRectF(x, pad_v + row_h / 2 - dot / 2, dot, dot))
         x += dot + gap
-        for text, font, role in parts:
-            w = QFontMetrics(font).horizontalAdvance(text)
+        for text, font, role, w in parts:
             if role == "timer":
                 text = self._timer_text()
                 p.setPen(self._timer_color(pal))

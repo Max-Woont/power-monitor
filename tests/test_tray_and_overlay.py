@@ -155,3 +155,20 @@ def test_toasts_stack_and_close(qapp):
     for t in alive:
         t.close()
     assert manager.visible_count == 0
+
+
+@pytest.mark.parametrize("lang", ["uk", "ru", "en"])
+@pytest.mark.parametrize("mode", OVERLAY_MODES)
+def test_possible_status_keeps_overlay_size(qapp, day, lang, mode):
+    """The yellow-zone label must not make the overlay wider than the outage label does."""
+    from power_monitor.i18n import set_language
+    from power_monitor.overlay import OverlayWidget
+
+    set_language(lang)
+    ivs = make_intervals(day, [(8, 10, "possible"), (10, 12, "off")])
+    sizes = {}
+    for status in ("off", "possible"):
+        w = OverlayWidget(AppConfig(overlay_mode=mode))
+        w.update_state(status, timedelta(minutes=39), "", ivs, day + timedelta(hours=9))
+        sizes[status] = w.width()
+    assert sizes["possible"] == sizes["off"], sizes

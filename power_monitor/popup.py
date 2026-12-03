@@ -19,7 +19,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 from power_monitor.config import AppConfig
 from power_monitor.i18n import tr
-from power_monitor.models import STATUS_COLORS, Interval, compute_status, status_label
+from power_monitor.models import STATUS_COLORS, Interval, compute_status, status_label, status_short_label
 from power_monitor.overlay_style import format_countdown, mix, resolve_palette, rgb_to_hex
 from power_monitor.painting import draw_timeline
 from power_monitor.providers import DATA_SOURCE_URL
@@ -364,9 +364,8 @@ class SchedulePanel(QWidget):
         info = compute_status(self.intervals, self.now)
         self.title_label.setText(tr("queue.label", queue=c.queue))
         left = format_countdown(info.countdown, show_seconds=False) if info.countdown else ""
-        self.status_label.setText(
-            f"{status_label(info.status)} · {left}" if left else status_label(info.status)
-        )
+        short = status_short_label(info.status)
+        self.status_label.setText(f"{short} · {left}" if left else short)
 
         today = self.now.replace(hour=0, minute=0, second=0, microsecond=0)
         for i, btn in enumerate(self.day_buttons):

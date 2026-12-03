@@ -310,7 +310,9 @@ class PowerMonitorApp:
         time = info.next_change.strftime("%H:%M")
         key = f"{info.next_change.isoformat()}_{info.next_kind}"
         cfg = self.config
-        if info.status == "on" and 0 < cfg.remind_before_off_min and mins_left <= cfg.remind_before_off_min:
+        # A possible outage that runs straight into a definite one is "power goes off soon" too.
+        going_off = info.status == "on" or (info.status == "possible" and info.next_kind == "off")
+        if going_off and 0 < cfg.remind_before_off_min and mins_left <= cfg.remind_before_off_min:
             self.notifier.send_once(
                 f"off_{key}",
                 tr("notify.off_soon.title"),
@@ -320,6 +322,7 @@ class PowerMonitorApp:
             )
         elif (
             info.status in ("off", "possible")
+            and info.next_kind == "on"
             and 0 < cfg.remind_before_on_min
             and mins_left <= cfg.remind_before_on_min
         ):

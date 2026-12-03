@@ -240,3 +240,16 @@ def test_autostart_failure_is_reported(make_app, fake_autostart):
     app.config.autostart = True
     app.apply_settings()
     assert [s[1] for s in app.notifier.sent] == [tr("notify.autostart_failed")]
+
+
+def test_no_power_back_reminder_before_outage(make_app, day):
+    """Yellow zone into red: remind that the power goes off, never "power is coming back"."""
+    from conftest import make_intervals
+
+    app = make_app(remind_before_off_min=15, remind_before_on_min=15)
+    app.intervals = make_intervals(day, [(12, 14, "possible"), (14, 16, "off")])
+    app.tick_ui(at(day, 13.9))
+    titles = [s[0] for s in app.notifier.sent]
+    assert tr("notify.on_soon.title") not in titles
+    assert tr("notify.off_soon.title") in titles
+    assert app.overlay._next_text == tr("next.off_at", time="14:00")
