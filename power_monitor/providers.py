@@ -8,7 +8,7 @@ import logging
 import requests
 from PySide6.QtCore import QObject, Signal
 
-from power_monitor import config
+from power_monitor import config, workarounds
 from power_monitor.i18n import tr
 
 log = logging.getLogger(__name__)
@@ -17,6 +17,13 @@ FEED_URL_TEMPLATE = "https://raw.githubusercontent.com/mrkaktuz/outages-data/dat
 
 # The feed is licensed CC BY 4.0 and must be credited in this exact form (see THIRD_PARTY_NOTICES.md).
 DATA_SOURCE_URL = "https://github.com/mrkaktuz/outages-data"
+
+
+def normalize_feed(region: str, data: dict) -> dict:
+    """Applies temporary fixes for known upstream feed problems (see workarounds.py)."""
+    if region == "mykolaiv":
+        return workarounds.fix_mykolaiv_sure_off(data)
+    return data
 
 
 def data_attribution_html() -> str:
@@ -42,8 +49,8 @@ class FetchWorker(QObject):
         except Exception as exc:  # network, HTTP or JSON errors: keep working from the cache
             self.failed.emit(str(exc))
             return
-        save_cached_data(self.region, data)
-        self.finished.emit(data)
+        save_cached_data(self.region, data)  # the cache keeps the feed exactly as downloaded
+        self.finished.emit(normalize_feed(self.region, data))
 
 
 def save_cached_data(region: str, data: dict) -> None:
@@ -63,7 +70,7 @@ def load_cached_data(region: str) -> dict | None:
     try:
         cached = json.loads(config.STATE_CACHE_PATH.read_text(encoding="utf-8"))
         if cached.get("region") == region and isinstance(cached.get("data"), dict):
-            return cached["data"]
+            return normalize_feed(region, cached["data"])
     except Exception:
         pass
     return None
