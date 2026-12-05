@@ -119,6 +119,10 @@ Schedules come from [outages-data](https://github.com/mrkaktuz/outages-data)
 ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), credited in the app as well.
 This is not an official product of any power distribution company; always check the original source.
 
+Mykolaiv region: outages-data currently drops the outages the site marks as "sure off", so the app
+rebuilds that region's schedule from the site's own data included in the feed
+([`workarounds.py`](power_monitor/workarounds.py)). This is temporary until the feed is fixed.
+
 ## AI assistance
 
 Parts of this project (code, tests and documentation) were developed with the help of
