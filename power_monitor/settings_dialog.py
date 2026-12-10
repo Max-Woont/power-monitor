@@ -541,10 +541,13 @@ class SettingsDialog(QDialog):
         tab = QWidget()
         form = QFormLayout(tab)
         self.tray_style_combo = _combo(labels("tray_style", TRAY_ICON_STYLES), c.tray_icon_style)
+        self.tray_queue_combo = QComboBox()  # filled by _refresh_queue_lists
+        self._tray_queue = c.tray_queue
         self.quiet_check = _check(tr("settings.quiet"), c.quiet_hours_enabled)
         self.quiet_start_spin = _range_spin("quiet_start_hour", c.quiet_start_hour, ":00")
         self.quiet_end_spin = _range_spin("quiet_end_hour", c.quiet_end_hour, ":00")
         form.addRow(tr("settings.tray_icon"), self.tray_style_combo)
+        form.addRow(tr("settings.tray_queue"), self.tray_queue_combo)
         form.addRow("", self.quiet_check)
         form.addRow(tr("settings.quiet_from"), self.quiet_start_spin)
         form.addRow(tr("settings.quiet_to"), self.quiet_end_spin)
@@ -596,7 +599,17 @@ class SettingsDialog(QDialog):
                 combo.clear()
                 combo.addItems([q.label() for q in self._queues])
                 combo.setCurrentIndex(self._current)
+            # Tray icon: all queues, or one of them (kept when queues are renamed or reordered).
+            if self.tray_queue_combo.count():
+                self._tray_queue = self.tray_queue_combo.currentData()
+            self.tray_queue_combo.clear()
+            self.tray_queue_combo.addItem(tr("tray_queue.all"), "")
+            for q in self._queues:
+                self.tray_queue_combo.addItem(q.label(), q.id)
+            index = self.tray_queue_combo.findData(self._tray_queue)
+            self.tray_queue_combo.setCurrentIndex(max(0, index))
             several = len(self._queues) > 1
+            self.tray_queue_combo.setEnabled(several)
             self.look_selector.setVisible(several)
             self.behaviour_selector.setVisible(several)
             self.remove_queue_btn.setEnabled(several)
@@ -843,6 +856,7 @@ class SettingsDialog(QDialog):
         c.popup_show_summary = self.popup_summary_check.isChecked()
 
         c.tray_icon_style = self.tray_style_combo.currentData()
+        c.tray_queue = self.tray_queue_combo.currentData() or ""
         c.quiet_hours_enabled = self.quiet_check.isChecked()
         c.quiet_start_hour = self.quiet_start_spin.value()
         c.quiet_end_hour = self.quiet_end_spin.value()

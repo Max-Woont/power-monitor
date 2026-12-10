@@ -163,3 +163,14 @@ def test_popup_and_overlay_share_look_fields():
     for suffix in ("theme", "accent_color", "bg_color", "text_color", "bg_opacity", "scale", "corner_radius",
                    "border", "font_family"):  # fmt: skip
         assert f"overlay_{suffix}" in queue_names and f"popup_{suffix}" in app_names, suffix
+
+
+def test_tray_queue_must_be_a_tracked_queue():
+    cfg = AppConfig(queues=[QueueConfig(queue="1.1"), QueueConfig(queue="2.2")])
+    cfg.tray_queue = cfg.queues[1].id
+    cfg.sanitize()
+    assert cfg.tray_queue == cfg.queues[1].id
+    del cfg.queues[1]  # the followed queue is removed: back to all queues
+    cfg.sanitize()
+    assert cfg.tray_queue == ""
+    assert AppConfig.from_dict({"tray_queue": "nope"}).tray_queue == ""

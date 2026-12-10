@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Optional
 
 from PySide6.QtCore import QLibraryInfo, QLocale, QObject, QThread, QTimer, QTranslator, Slot
-from PySide6.QtGui import QAction, QCursor, QGuiApplication
+from PySide6.QtGui import QAction, QActionGroup, QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QSystemTrayIcon
 
 from power_monitor import autostart, i18n
@@ -224,12 +224,17 @@ class PowerMonitorApp:
         # Quick overlay settings (mode, theme, scale, ...); rebuilt each time so check marks are current.
         self.overlay_menu = QMenu(tr("menu.overlay"), menu)
         self.overlay_menu.aboutToShow.connect(self._rebuild_overlay_menu)
+        # Which queue the tray icon follows; only shown when there are several.
+        self.tray_queue_menu = QMenu(tr("menu.tray_queue"), menu)
+        self.tray_queue_menu.aboutToShow.connect(self._rebuild_tray_queue_menu)
 
         menu.addAction(self.show_schedule_action)
         menu.addSeparator()
         menu.addAction(self.toggle_overlay_action)
         menu.addAction(self.click_through_action)
         menu.addMenu(self.overlay_menu)
+        self.tray_queue_menu_action = menu.addMenu(self.tray_queue_menu)
+        self.tray_queue_menu_action.setVisible(len(self.config.queues) > 1)
         menu.addSeparator()
         menu.addAction(action("menu.refresh", self.fetch_schedule))
         menu.addAction(action("menu.test_notification", self.send_test_notification))
@@ -264,11 +269,29 @@ class PowerMonitorApp:
         for m in self.monitors:
             m.overlay.populate_menu(self.overlay_menu.addMenu(m.config.label()))
 
+    def _rebuild_tray_queue_menu(self) -> None:
+        self.tray_queue_menu.clear()
+        group = QActionGroup(self.tray_queue_menu)
+        choices = [("", tr("tray_queue.all")), *((q.id, q.label()) for q in self.config.queues)]
+        for qid, text in choices:
+            act = QAction(text, self.tray_queue_menu, checkable=True, checked=self.config.tray_queue == qid)
+            act.triggered.connect(lambda _=False, v=qid: self.set_tray_queue(v))
+            group.addAction(act)
+            self.tray_queue_menu.addAction(act)
+
+    def set_tray_queue(self, queue_id: str) -> None:
+        """Makes the tray icon follow one queue ("" = the worst status of all queues)."""
+        self.config.tray_queue = queue_id
+        self.config.sanitize()
+        self.config.save()
+        self.tick_ui()
+
     def _all_click_through(self) -> bool:
         return all(q.overlay_click_through for q in self.config.queues)
 
     def _sync_tray_actions(self) -> None:
         self.click_through_action.setChecked(self._all_click_through())
+        self.tray_queue_menu_action.setVisible(len(self.config.queues) > 1)
 
     def toggle_overlay(self) -> None:
         """Hides every overlay if any is shown, otherwise shows them all."""
@@ -405,24 +428,30 @@ class PowerMonitorApp:
     # ------------------------------------------------------------------ tick
     def tick_ui(self, now: Optional[datetime] = None) -> None:
         now = now or self._now()
-        lines: list[str] = []
-        statuses: list[str] = []
+        lines: dict[str, str] = {}
+        statuses: dict[str, str] = {}
         for m in self.monitors:
-            statuses.append(self._tick_queue(m, now, lines))
-        status = worst_status(statuses)
+            statuses[m.config.id], lines[m.config.id] = self._tick_queue(m, now)
+        followed = self.config.tray_queue
+        if followed in statuses:  # the icon follows one queue; its line goes first in the tooltip
+            status = statuses[followed]
+            order = [followed, *(qid for qid in lines if qid != followed)]
+        else:
+            status = worst_status(statuses.values())
+            order = list(lines)
         if status != self.tray_status:
             self.tray.setIcon(make_tray_icon(status, self.config.tray_icon_style))
             self.tray_status = status
-        self._set_tooltip("\n".join(lines))
+        self._set_tooltip("\n".join(lines[qid] for qid in order))
         self.popup.update_pages(self._pages(), now)
 
-    def _tick_queue(self, m: QueueMonitor, now: datetime, lines: list[str]) -> str:
+    def _tick_queue(self, m: QueueMonitor, now: datetime) -> tuple[str, str]:
+        """Updates one queue's overlay and notifications; returns its status and tooltip line."""
         q = m.config
         info = compute_status(m.intervals, now)
         if info.status == "unknown":
             m.overlay.update_state("unknown", None, tr("overlay.no_queue_data"), [], now)
-            lines.append(tr("tooltip.no_data", queue_label=q.label()))
-            return "unknown"
+            return "unknown", tr("tooltip.no_data", queue_label=q.label())
 
         next_text = next_event_text(info)
         if m.last_status is not None and info.status != m.last_status and q.notify_enabled:
@@ -448,9 +477,10 @@ class PowerMonitorApp:
             left = f"{mins // 60}:{mins % 60:02d}"
         else:
             left = "--:--"
-        lines.append(tr("tooltip.status", queue_label=q.label(), status=status_label(info.status), left=left))
         m.overlay.update_state(info.status, info.countdown, next_text, m.intervals, now, short_warning)
-        return info.status
+        return info.status, tr(
+            "tooltip.status", queue_label=q.label(), status=status_label(info.status), left=left
+        )
 
     def _check_reminders(self, m: QueueMonitor, info: StatusInfo, now: datetime) -> None:
         if info.countdown is None or info.next_change is None:
