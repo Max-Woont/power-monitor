@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 
 import requests
 from PySide6.QtCore import QObject, Signal
@@ -12,6 +13,7 @@ from power_monitor import config, workarounds
 from power_monitor.i18n import tr
 
 log = logging.getLogger(__name__)
+_cache_lock = threading.Lock()  # downloads of several regions run in parallel threads
 
 FEED_URL_TEMPLATE = "https://raw.githubusercontent.com/mrkaktuz/outages-data/data/{region}.json"
 
@@ -53,24 +55,39 @@ class FetchWorker(QObject):
         self.finished.emit(normalize_feed(self.region, data))
 
 
-def save_cached_data(region: str, data: dict) -> None:
-    """Best effort: a read-only or full disk must not turn a successful download into an error."""
+def _read_cache() -> dict[str, dict]:
+    """``{region: feed}`` from the cache file; also reads the 1.2 format ``{region, data}``."""
     try:
-        config.STATE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        config.STATE_CACHE_PATH.write_text(
-            json.dumps({"region": region, "data": data}, ensure_ascii=False), encoding="utf-8"
-        )
+        cached = json.loads(config.STATE_CACHE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(cached, dict):
+        return {}
+    regions = cached.get("regions")
+    if isinstance(regions, dict):
+        return {k: v for k, v in regions.items() if isinstance(v, dict)}
+    if isinstance(cached.get("region"), str) and isinstance(cached.get("data"), dict):
+        return {cached["region"]: cached["data"]}
+    return {}
+
+
+def save_cached_data(region: str, data: dict) -> None:
+    """Best effort: a read-only or full disk must not turn a successful download into an error.
+
+    One file keeps the last feed of every region, so several tracked regions share it.
+    """
+    try:
+        with _cache_lock:
+            regions = _read_cache()
+            regions[region] = data
+            config.STATE_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+            config.STATE_CACHE_PATH.write_text(
+                json.dumps({"regions": regions}, ensure_ascii=False), encoding="utf-8"
+            )
     except OSError as exc:
         log.warning("Could not write cache %s: %s", config.STATE_CACHE_PATH, exc)
 
 
 def load_cached_data(region: str) -> dict | None:
-    if not config.STATE_CACHE_PATH.exists():
-        return None
-    try:
-        cached = json.loads(config.STATE_CACHE_PATH.read_text(encoding="utf-8"))
-        if cached.get("region") == region and isinstance(cached.get("data"), dict):
-            return normalize_feed(region, cached["data"])
-    except Exception:
-        pass
-    return None
+    data = _read_cache().get(region)
+    return normalize_feed(region, data) if data is not None else None

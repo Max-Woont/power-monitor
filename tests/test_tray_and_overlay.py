@@ -8,7 +8,7 @@ import pytest
 from conftest import make_intervals
 
 from power_monitor import config
-from power_monitor.config import OVERLAY_MODES, TRAY_ICON_STYLES, AppConfig
+from power_monitor.config import OVERLAY_MODES, TRAY_ICON_STYLES, QueueConfig
 from power_monitor.i18n import tr
 from power_monitor.models import STATUS_COLORS
 
@@ -38,7 +38,7 @@ def test_tray_icon_unknown_style_falls_back(qapp):
 def overlay(qapp, day):
     from power_monitor.overlay import OverlayWidget
 
-    w = OverlayWidget(AppConfig())
+    w = OverlayWidget(QueueConfig())
     now = day + timedelta(hours=9)
     w.update_state("off", timedelta(hours=1), "", make_intervals(day, [(8, 10, "off")]), now)
     w.changes = []
@@ -64,8 +64,7 @@ def test_menu_offers_every_mode_and_saves_choice(qapp, overlay):
         assert tr(f"overlay_mode.{mode}") in actions
     actions[tr("overlay_mode.ring")].trigger()
     assert overlay.config.overlay_mode == "ring"
-    assert overlay.changes
-    assert AppConfig.load().overlay_mode == "ring", "quick settings are saved"
+    assert overlay.changes, "the app is told to save the change"
 
 
 def test_menu_hide_and_settings(qapp, overlay):
@@ -168,7 +167,7 @@ def test_possible_status_keeps_overlay_size(qapp, day, lang, mode):
     ivs = make_intervals(day, [(8, 10, "possible"), (10, 12, "off")])
     sizes = {}
     for status in ("off", "possible"):
-        w = OverlayWidget(AppConfig(overlay_mode=mode))
+        w = OverlayWidget(QueueConfig(overlay_mode=mode))
         w.update_state(status, timedelta(minutes=39), "", ivs, day + timedelta(hours=9))
         sizes[status] = w.width()
     assert sizes["possible"] == sizes["off"], sizes

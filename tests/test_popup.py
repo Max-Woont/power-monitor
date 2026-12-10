@@ -9,7 +9,7 @@ from conftest import make_intervals
 
 from power_monitor.config import THEMES, AppConfig
 from power_monitor.i18n import set_language, tr
-from power_monitor.popup import day_intervals, day_totals
+from power_monitor.popup import SchedulePage, day_intervals, day_totals
 
 
 def test_day_intervals_include_outages_over_midnight(day):
@@ -35,8 +35,8 @@ def panel(qapp, schedule, day):
     def bump(name):
         calls[name] += 1
 
-    w = SchedulePanel(AppConfig(queue="4.2"), lambda: bump("refresh"), lambda: bump("settings"))
-    w.update_schedule(schedule, day + timedelta(hours=9, minutes=20))
+    w = SchedulePanel(AppConfig(), lambda: bump("refresh"), lambda: bump("settings"))
+    w.update_schedule(schedule, day + timedelta(hours=9, minutes=20), tr("queue.label", queue="4.2"))
     w.calls = calls
     return w
 
@@ -105,14 +105,13 @@ def test_panel_retranslates(panel):
     set_language("uk")
     panel.retranslate()
     assert panel.refresh_btn.text() == tr("popup.refresh")
-    assert panel.title_label.text() == tr("queue.label", queue="4.2")
 
 
 def test_popup_stays_on_screen(qapp, schedule, day):
     from power_monitor.popup import SchedulePopup
 
     popup = SchedulePopup(AppConfig(), lambda: None, lambda: None)
-    popup.update_schedule(schedule, day + timedelta(hours=9))
+    popup.update_pages([SchedulePage("q1", "Group 4.2", schedule)], day + timedelta(hours=9))
     screen = (0, 0, 1920, 1040)
     for x, y in ((1900, 1035), (5, 1035), (960, 5)):  # tray in the corners / at the top
         popup.show_near(x, y, screen)
@@ -126,7 +125,7 @@ def test_hidden_popup_keeps_latest_data(qapp, schedule, day):
     from power_monitor.popup import SchedulePopup
 
     popup = SchedulePopup(AppConfig(), lambda: None, lambda: None)
-    popup.update_schedule(schedule, day + timedelta(hours=9))
+    popup.update_pages([SchedulePage("q1", "Group 4.2", schedule)], day + timedelta(hours=9))
     assert popup.panel.intervals == schedule
     popup.panel.selected_day = 1
     popup.show_near(100, 100, (0, 0, 800, 600))
@@ -142,3 +141,67 @@ def test_settings_button_closes_popup(qapp):
     popup.show_near(100, 100, (0, 0, 800, 600))
     popup.panel.settings_btn.click()
     assert opened == [True] and not popup.isVisible()
+
+
+@pytest.fixture
+def pages(day, schedule):
+    from conftest import make_intervals
+
+    other = make_intervals(day, [(13, 16, "off")])
+    return [
+        SchedulePage("a", "Home", schedule),
+        SchedulePage("b", "Group 4.1", other),
+        SchedulePage("c", "Empty"),
+    ]
+
+
+def test_one_page_has_no_queue_buttons(panel):
+    assert panel.page_buttons == []
+    assert panel.page_row.isHidden()
+
+
+def test_queue_pages(panel, pages, day):
+    now = day + timedelta(hours=9, minutes=20)
+    panel.update_pages(pages, now)
+    assert [b.text() for b in panel.page_buttons] == ["Home", "Group 4.1", "Empty"]
+    assert not panel.page_row.isHidden()
+    assert panel.title_label.text() == "Home"
+    assert panel.status_label.text().startswith(tr("status_short.off"))
+
+    panel.page_buttons[1].click()
+    assert panel.page_index == 1 and panel.page_buttons[1].isChecked()
+    assert panel.title_label.text() == "Group 4.1"
+    assert panel.status_label.text().startswith(tr("status_short.on"))
+    assert len(panel.day_list) == 1
+
+    panel.select_page(2)
+    assert panel.status_label.text() == tr("status_short.unknown")
+    assert panel.day_list == []
+
+
+def test_selected_queue_survives_updates(panel, pages, day):
+    now = day + timedelta(hours=9)
+    panel.update_pages(pages, now)
+    panel.select_page(1)
+    panel.update_pages([pages[2], pages[1]], now)  # reordered: still the same queue
+    assert panel.page.id == "b" and panel.page_index == 1
+    panel.update_pages([pages[0]], now)  # that queue was removed: back to the first page
+    assert panel.page_index == 0 and panel.page_buttons == []
+
+
+def test_page_buttons_follow_renames(panel, pages, day):
+    panel.update_pages(pages, day)
+    pages[0].label = "Дача"
+    panel.update_pages(pages, day)
+    assert panel.page_buttons[0].text() == "Дача"
+
+
+def test_hidden_popup_stores_pages(qapp, pages, day):
+    from power_monitor.popup import SchedulePopup
+
+    popup = SchedulePopup(AppConfig(), lambda: None, lambda: None)
+    popup.update_pages(pages, day + timedelta(hours=9))
+    assert popup.panel.page_buttons == [], "nothing is drawn while hidden"
+    popup.show_near(100, 100, (0, 0, 1200, 900))
+    assert [b.text() for b in popup.panel.page_buttons] == ["Home", "Group 4.1", "Empty"]
+    popup.hide()

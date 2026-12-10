@@ -106,7 +106,7 @@ def test_applied_only_for_mykolaiv(feed):
 def test_cache_keeps_original_but_app_gets_fixed(feed):
     providers.save_cached_data("mykolaiv", feed)
     raw_cache = json.loads(providers.config.STATE_CACHE_PATH.read_text(encoding="utf-8"))
-    assert raw_cache["data"] == feed, "the cache stores the feed as downloaded"
+    assert raw_cache["regions"]["mykolaiv"] == feed, "the cache stores the feed as downloaded"
     assert spans(providers.load_cached_data("mykolaiv"), "2.1")[1] == ("13:30", "16:00", "off")
 
 
