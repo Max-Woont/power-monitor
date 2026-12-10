@@ -246,6 +246,7 @@ class AppConfig:
 
     # Tray
     tray_icon_style: str = "bolt_badge"
+    tray_queue: str = ""  # id of the queue the tray icon follows; "" = worst status of all queues
 
     # Schedule window (opened from the tray)
     popup_theme: str = "dark"
@@ -307,6 +308,8 @@ class AppConfig:
             queues.append(q)
         self.queues = queues[:MAX_QUEUES] or [QueueConfig()]
         self.queues[0].sanitize()
+        if self.queue_by_id(self.tray_queue) is None:  # removed queue: back to "all queues"
+            self.tray_queue = ""
 
     def queue_by_id(self, queue_id: str) -> Optional[QueueConfig]:
         return next((q for q in self.queues if q.id == queue_id), None)

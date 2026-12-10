@@ -484,3 +484,47 @@ def test_settings_preview_and_cancel_per_queue(three):
         m.overlay.apply_config(m.config)
     assert all(m.overlay.config is q for m, q in zip(three.monitors, three.config.queues, strict=True))
     assert three.monitors[1].overlay.config.overlay_mode == "full"
+
+
+# ------------------------------------------------------- tray icon follows a queue
+def test_tray_icon_can_follow_one_queue(three, day):
+    three.set_tray_queue(three.config.queues[2].id)  # Dacha: on at 14:00
+    three.tick_ui(at(day, 14))
+    assert three.tray_status == "on", "not the worst status any more"
+    assert three.tray.toolTip().splitlines()[0].startswith("Dacha · "), "the followed queue comes first"
+    assert AppConfig.load().tray_queue == three.config.queues[2].id
+
+    three.set_tray_queue("")
+    three.tick_ui(at(day, 14))
+    assert three.tray_status == "off"
+    assert three.tray.toolTip().splitlines()[0].startswith("Home · ")
+
+
+def test_tray_queue_menu(three):
+    assert three.tray_queue_menu_action.isVisible()
+    three._rebuild_tray_queue_menu()
+    actions = three.tray_queue_menu.actions()
+    assert [a.text() for a in actions] == [tr("tray_queue.all"), "Home", label("4.1"), "Dacha"]
+    assert actions[0].isChecked()
+    actions[3].trigger()
+    assert three.config.tray_queue == three.config.queues[2].id
+    three._rebuild_tray_queue_menu()
+    assert [a.isChecked() for a in three.tray_queue_menu.actions()] == [False, False, False, True]
+
+
+def test_tray_queue_menu_hidden_with_one_queue(make_app):
+    assert not make_app().tray_queue_menu_action.isVisible()
+
+
+def test_removing_the_followed_queue_falls_back_to_all(three, day):
+    three.set_tray_queue(three.config.queues[2].id)
+    del three.config.queues[2]
+    three.config.sanitize()
+    three.apply_settings()
+    assert three.config.tray_queue == ""
+    three.tick_ui(at(day, 14))
+    assert three.tray_status == "off"
+    assert three.tray_queue_menu_action.isVisible()
+    del three.config.queues[1]
+    three.apply_settings()
+    assert not three.tray_queue_menu_action.isVisible()

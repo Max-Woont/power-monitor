@@ -50,7 +50,8 @@ auto-hide while the next outage is far away.
 Track up to 6 queues at once, for example home and a relative's place, or 4.1 and 4.2, also in different
 regions. Each queue has its own overlay (mode, look, position), its own notifications and reminders, and its
 own page in the schedule window. Give a queue a name such as "Home" and it is used everywhere instead of
-"Group 4.2". The tray icon shows the worst status of all queues, and its tooltip lists every queue.
+"Group 4.2". The tray icon shows the worst status of all queues or follows the queue you choose
+(Settings → **Tray and notifications**, or the tray menu → **Tray icon**); its tooltip lists every queue.
 
 Settings → **Groups**: add, remove and rename queues, choose region and group, notifications and reminders.
 The overlay tabs ask which queue's overlay to edit. A new queue starts with the look of the selected one,

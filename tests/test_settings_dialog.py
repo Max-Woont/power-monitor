@@ -328,3 +328,38 @@ def test_dialog_builds_in_every_language(make_dialog, lang):
     for tab in (dlg.TAB_QUEUES, dlg.TAB_POPUP, dlg.TAB_OVERLAY_LOOK):
         assert dlg.tabs.widget(tab).minimumSizeHint().width() <= dlg.tabs.width(), tab
     dlg.close()
+
+
+def combo_items(combo):
+    return [(combo.itemText(i), combo.itemData(i)) for i in range(combo.count())]
+
+
+def test_tray_queue_choice(make_dialog):
+    cfg = two_queues()
+    cfg.tray_queue = cfg.queues[1].id
+    dlg = make_dialog(cfg)
+    assert combo_items(dlg.tray_queue_combo) == [
+        (tr("tray_queue.all"), ""),
+        ("Home", cfg.queues[0].id),
+        (tr("queue.label", queue="4.1"), cfg.queues[1].id),
+    ]
+    assert dlg.tray_queue_combo.currentData() == cfg.queues[1].id
+    select(dlg.tray_queue_combo, cfg.queues[0].id)
+    dlg.name_edit.setText("Office")  # renaming keeps the choice
+    assert dlg.tray_queue_combo.currentText() == "Office"
+    dlg.apply_to_config()
+    assert cfg.tray_queue == cfg.queues[0].id
+
+
+def test_tray_queue_choice_follows_queue_list(make_dialog):
+    cfg = two_queues()
+    cfg.tray_queue = cfg.queues[1].id
+    dlg = make_dialog(cfg)
+    dlg._select_queue(1)
+    dlg.remove_queue()  # the followed queue goes away
+    assert dlg.tray_queue_combo.currentData() == ""
+    assert not dlg.tray_queue_combo.isEnabled(), "one queue: nothing to choose"
+    dlg.add_queue()
+    assert dlg.tray_queue_combo.isEnabled() and dlg.tray_queue_combo.count() == 3
+    dlg.apply_to_config()
+    assert cfg.tray_queue == ""
