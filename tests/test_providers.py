@@ -92,3 +92,32 @@ def test_attribution_mentions_source_and_license():
     html = providers.data_attribution_html()
     assert providers.DATA_SOURCE_URL in html
     assert "CC BY 4.0" in html
+
+
+def test_cache_keeps_every_region():
+    other = {"schedules": {}, "groups": ["1.1"]}
+    save_cached_data("mykolaiv", FEED)
+    save_cached_data("ztoe", other)
+    save_cached_data("mykolaiv", {**FEED, "groups": ["9.9"]})  # updating one keeps the other
+    assert load_cached_data("ztoe") == other
+    assert load_cached_data("mykolaiv")["groups"] == ["9.9"]
+
+
+def test_reads_the_1_2_cache_format():
+    config.STATE_CACHE_PATH.write_text(json.dumps({"region": "ztoe", "data": FEED}), encoding="utf-8")
+    assert load_cached_data("ztoe") == FEED
+    assert load_cached_data("mykolaiv") is None
+    save_cached_data("mykolaiv", FEED)  # the old entry survives the switch to the new format
+    assert load_cached_data("ztoe") == FEED
+
+
+def test_parallel_cache_writes_keep_all_regions():
+    import threading
+
+    regions = [f"r{i}" for i in range(8)]
+    threads = [threading.Thread(target=save_cached_data, args=(r, {"r": r})) for r in regions]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert all(load_cached_data(r) == {"r": r} for r in regions)

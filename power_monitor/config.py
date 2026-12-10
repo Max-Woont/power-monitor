@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import asdict, dataclass, fields
+import secrets
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
+from typing import Optional
 
-from power_monitor.i18n import LANGUAGE_CHOICES
+from power_monitor.i18n import LANGUAGE_CHOICES, tr
 
 CONFIG_DIR = Path.home() / ".power_monitor"
 CONFIG_PATH = CONFIG_DIR / "config.json"
@@ -32,7 +34,10 @@ OVERLAY_ANCHORS = (
 NOTIFY_METHODS = ("system", "builtin", "both")  # prefix "notify_method"
 TRAY_ICON_STYLES = ("bolt_badge", "battery")  # prefix "tray_style"
 
+MAX_QUEUES = 6  # tracked queues, each with its own overlay
+
 # Field name -> (min, max) for integer settings; out-of-range values are clamped on load.
+# Covers both AppConfig and QueueConfig fields (the names do not overlap).
 INT_RANGES: dict[str, tuple[int, int]] = {
     "poll_interval_min": (1, 60),
     "remind_before_off_min": (0, 60),
@@ -82,27 +87,74 @@ _COLOR_FIELDS = (
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
+def _new_id() -> str:
+    return secrets.token_hex(4)
+
+
+def _assign_from_dict(obj, raw: dict) -> None:
+    """Copies values of the right type from untrusted JSON into a dataclass, ignoring the rest."""
+    for f in fields(obj):
+        if f.name not in raw:
+            continue
+        default = getattr(obj, f.name)
+        value = raw[f.name]
+        if isinstance(default, bool):
+            if isinstance(value, bool):
+                setattr(obj, f.name, value)
+        elif isinstance(default, int):
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                setattr(obj, f.name, int(value))
+        elif isinstance(default, str):
+            if isinstance(value, str):
+                setattr(obj, f.name, value)
+
+
+def _sanitize_fields(obj) -> None:
+    """Clamps ranges, resets unknown choices and invalid colours of the fields ``obj`` has."""
+    defaults = type(obj)()
+    names = {f.name for f in fields(obj)}
+    for name, (lo, hi) in INT_RANGES.items():
+        if name in names:
+            setattr(obj, name, max(lo, min(hi, int(getattr(obj, name)))))
+    for name, choices in _CHOICES.items():
+        if name in names and getattr(obj, name) not in choices:
+            setattr(obj, name, getattr(defaults, name))
+    for name in _COLOR_FIELDS:
+        if name in names:
+            value = getattr(obj, name).strip()
+            setattr(obj, name, value.lower() if _HEX_RE.match(value) else "")
+
+
+# Overlay fields that describe where/how the overlay behaves rather than how it looks.
+_OVERLAY_BEHAVIOUR = frozenset(
+    {
+        "overlay_visible",
+        "overlay_always_on_top",
+        "overlay_click_through",
+        "overlay_lock_position",
+        "overlay_anchor",
+        "overlay_margin",
+        "overlay_x",
+        "overlay_y",
+        "overlay_auto_hide_min",
+    }
+)
+
+
 @dataclass
-class AppConfig:
-    language: str = "auto"  # "auto" | "uk" | "ru" | "en"
-    autostart: bool = False  # start when the user signs in (see autostart.py)
+class QueueConfig:
+    """One tracked queue: where its schedule comes from, its notifications and its own overlay."""
+
+    # Stable key, so overlays and notifications survive renames and reordering.
+    id: str = field(default_factory=_new_id)
+    name: str = ""  # optional label such as "Home"; "" = "Queue 4.2"
     region: str = "mykolaiv"
     queue: str = "4.2"
-    poll_interval_min: int = 5
-    treat_possible_as_off: bool = False
 
-    # Notifications & QOL
+    # Notifications for this queue
+    notify_enabled: bool = True  # status changes, schedule changes and reminders
     remind_before_off_min: int = 15
     remind_before_on_min: int = 5
-    quiet_hours_enabled: bool = True
-    quiet_start_hour: int = 23
-    quiet_end_hour: int = 7
-    min_charge_window_min: int = 60  # ALLPOWERS R1500 Lite full charge ~60 min
-    notify_method: str = "system"  # "system" | "builtin" | "both"; see NOTIFY_METHODS
-    notify_duration_sec: int = 8
-
-    # Tray
-    tray_icon_style: str = "bolt_badge"
 
     # Overlay: behaviour
     overlay_visible: bool = True
@@ -139,6 +191,62 @@ class AppConfig:
     overlay_timeline_hours: int = 12
     overlay_warn_min: int = 10  # highlight the timer during the last N minutes; 0 = off
 
+    @classmethod
+    def from_dict(cls, raw: dict) -> QueueConfig:
+        q = cls()
+        _assign_from_dict(q, raw)
+        q.sanitize()
+        return q
+
+    def sanitize(self) -> None:
+        _sanitize_fields(self)
+        self.queue = self.queue.strip() or type(self)().queue
+        self.name = " ".join(self.name.split())[:40]
+        self.id = "".join(ch for ch in self.id if ch.isalnum())[:16] or _new_id()
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return self.region, self.queue
+
+    def label(self) -> str:
+        """Display name: the custom name, or "Queue 4.2"."""
+        return self.name or tr("queue.label", queue=self.queue)
+
+    def short_label(self) -> str:
+        """Compact name for the overlay: the custom name, or "Q 4.2"."""
+        return self.name or tr("queue.short", queue=self.queue)
+
+    def reset_overlay_look(self) -> None:
+        """Restores every overlay appearance setting (not position/behaviour) to defaults."""
+        defaults = type(self)()
+        for f in fields(self):
+            if f.name.startswith("overlay_") and f.name not in _OVERLAY_BEHAVIOUR:
+                setattr(self, f.name, getattr(defaults, f.name))
+
+    def copy_for_new_queue(self, queue: str, region: Optional[str] = None) -> QueueConfig:
+        """A new queue with this queue's overlay look and notification settings."""
+        return replace(self, id=_new_id(), name="", queue=queue, region=region or self.region)
+
+
+@dataclass
+class AppConfig:
+    language: str = "auto"  # "auto" | "uk" | "ru" | "en"
+    autostart: bool = False  # start when the user signs in (see autostart.py)
+    queues: list[QueueConfig] = field(default_factory=lambda: [QueueConfig()])
+    poll_interval_min: int = 5
+    treat_possible_as_off: bool = False
+
+    # Notifications & QOL (shared by all queues)
+    quiet_hours_enabled: bool = True
+    quiet_start_hour: int = 23
+    quiet_end_hour: int = 7
+    min_charge_window_min: int = 60  # ALLPOWERS R1500 Lite full charge ~60 min
+    notify_method: str = "system"  # "system" | "builtin" | "both"; see NOTIFY_METHODS
+    notify_duration_sec: int = 8
+
+    # Tray
+    tray_icon_style: str = "bolt_badge"
+
     # Schedule window (opened from the tray)
     popup_theme: str = "dark"
     popup_accent_color: str = ""  # "" = colour of current status
@@ -168,54 +276,49 @@ class AppConfig:
 
     @classmethod
     def from_dict(cls, raw: dict) -> AppConfig:
-        """Builds a config from untrusted JSON: unknown keys are dropped, bad values reset/clamped."""
+        """Builds a config from untrusted JSON: unknown keys are dropped, bad values reset/clamped.
+
+        Files from 1.2 and older have one queue and its overlay at the top level; they become
+        the first (and only) tracked queue.
+        """
         cfg = cls()
-        for f in fields(cls):
-            if f.name not in raw:
-                continue
-            default = getattr(cfg, f.name)
-            value = raw[f.name]
-            if isinstance(default, bool):
-                if isinstance(value, bool):
-                    setattr(cfg, f.name, value)
-            elif isinstance(default, int):
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
-                    setattr(cfg, f.name, int(value))
-            elif isinstance(default, str):
-                if isinstance(value, str):
-                    setattr(cfg, f.name, value)
+        _assign_from_dict(cfg, raw)
+        queues_raw = raw.get("queues")
+        if isinstance(queues_raw, list):
+            cfg.queues = [QueueConfig.from_dict(q) for q in queues_raw if isinstance(q, dict)]
+        else:
+            cfg.queues = [QueueConfig.from_dict(raw)]  # old flat format
         cfg.sanitize()
         return cfg
 
     def sanitize(self) -> None:
-        defaults = type(self)()
-        for name, (lo, hi) in INT_RANGES.items():
-            setattr(self, name, max(lo, min(hi, int(getattr(self, name)))))
-        for name, choices in _CHOICES.items():
-            if getattr(self, name) not in choices:
-                setattr(self, name, getattr(defaults, name))
-        for name in _COLOR_FIELDS:
-            value = getattr(self, name).strip()
-            setattr(self, name, value.lower() if _HEX_RE.match(value) else "")
-        self.queue = self.queue.strip() or defaults.queue
+        _sanitize_fields(self)
+        seen_ids: set[str] = set()
+        seen_keys: set[tuple[str, str]] = set()
+        queues: list[QueueConfig] = []
+        for q in self.queues:
+            q.sanitize()
+            if q.key in seen_keys:  # the same queue twice would mean two identical overlays
+                continue
+            while q.id in seen_ids:
+                q.id = _new_id()
+            seen_ids.add(q.id)
+            seen_keys.add(q.key)
+            queues.append(q)
+        self.queues = queues[:MAX_QUEUES] or [QueueConfig()]
+        self.queues[0].sanitize()
 
-    def reset_overlay_look(self) -> None:
-        """Restores every overlay appearance setting (not position/behaviour) to defaults."""
-        defaults = type(self)()
-        keep = {
-            "overlay_visible",
-            "overlay_always_on_top",
-            "overlay_click_through",
-            "overlay_lock_position",
-            "overlay_anchor",
-            "overlay_margin",
-            "overlay_x",
-            "overlay_y",
-            "overlay_auto_hide_min",
-        }
-        for f in fields(self):
-            if f.name.startswith("overlay_") and f.name not in keep:
-                setattr(self, f.name, getattr(defaults, f.name))
+    def queue_by_id(self, queue_id: str) -> Optional[QueueConfig]:
+        return next((q for q in self.queues if q.id == queue_id), None)
+
+    @property
+    def regions(self) -> list[str]:
+        """Regions of the tracked queues, in order, without repeats."""
+        return list(dict.fromkeys(q.region for q in self.queues))
+
+    def copy(self) -> AppConfig:
+        """Independent copy (queues included), e.g. a draft for the settings dialog."""
+        return replace(self, queues=[replace(q) for q in self.queues])
 
     def reset_popup_look(self) -> None:
         """Restores every schedule window setting to defaults."""

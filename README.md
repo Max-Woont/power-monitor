@@ -43,11 +43,26 @@ auto-hide while the next outage is far away.
 | Right-click | quick menu: mode, theme, scale, elements |
 | Ctrl + wheel | scale ±10 % |
 
+## Several queues
+
+![Overlays of two queues](docs/images/en/queues-overlays.png)
+
+Track up to 6 queues at once, for example home and a relative's place, or 4.1 and 4.2, also in different
+regions. Each queue has its own overlay (mode, look, position), its own notifications and reminders, and its
+own page in the schedule window. Give a queue a name such as "Home" and it is used everywhere instead of
+"Group 4.2". The tray icon shows the worst status of all queues, and its tooltip lists every queue.
+
+Settings → **Groups**: add, remove and rename queues, choose region and group, notifications and reminders.
+The overlay tabs ask which queue's overlay to edit. A new queue starts with the look of the selected one,
+and its overlay is placed under the existing ones.
+
+![Groups settings](docs/images/en/settings-queues.png)
+
 ## Schedule window
 
 ![Schedule window](docs/images/en/schedule-window.png)
 
-Left-click the tray icon (or tray menu → **Show schedule**): today and tomorrow, a 24 h bar with the current
+Left-click the tray icon (or tray menu → **Show schedule**): a page per queue, today and tomorrow, a 24 h bar with the current
 time, the list of outages with durations and the day's total. It has its own look settings, built the same
 way as the overlay's: theme, colours, scale, width, corners, font and elements.
 
@@ -68,8 +83,8 @@ Do Not Disturb / Focus rules, or switch to the built-in pop-ups.
 ## More
 
 - **Regions:** Mykolaiv region (off.energy.mk.ua), Kyiv city, Kyiv, Dnipropetrovsk, Odesa and Zhytomyr regions.
-- **Language:** Settings → **Region and data** → Language (system language by default).
-- **Autostart:** Settings → **Region and data** → "Start when I sign in to the computer" (off by default;
+- **Language:** Settings → **General** → Language (system language by default).
+- **Autostart:** Settings → **General** → "Start when I sign in to the computer" (off by default;
   per user, no admin rights needed).
 - **Power station hint:** a warning when the next window with power is shorter than you need to charge.
 - **Works offline:** the last downloaded schedule is cached and the countdown continues without network.

@@ -38,11 +38,11 @@ class TestOverlayWidget(unittest.TestCase):
         cls._tmp.cleanup()
 
     def _make(self, **overrides):
-        from power_monitor.config import AppConfig
+        from power_monitor.config import QueueConfig
         from power_monitor.models import Interval
         from power_monitor.overlay import OverlayWidget
 
-        cfg = AppConfig(**overrides)
+        cfg = QueueConfig(**overrides)
         widget = OverlayWidget(cfg)
         tz = timezone(timedelta(hours=2))
         now = datetime(2026, 11, 24, 9, 0, tzinfo=tz)

@@ -10,6 +10,7 @@ frameless pop-up window around it. The settings dialog embeds a second panel as 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -49,6 +50,15 @@ def day_totals(intervals: list[Interval], day_start: datetime) -> tuple[float, f
         hours = (min(iv.end, day_end) - max(iv.start, day_start)).total_seconds() / 3600
         totals[iv.kind if iv.kind in totals else "off"] += hours
     return totals["off"], totals["possible"]
+
+
+@dataclass
+class SchedulePage:
+    """One tracked queue in the schedule window."""
+
+    id: str
+    label: str
+    intervals: list[Interval] = field(default_factory=list)
 
 
 class _Scaled:
@@ -187,7 +197,9 @@ class SchedulePanel(QWidget):
         self._on_refresh = on_refresh
         self._on_settings = on_settings
         self.setAttribute(Qt.WA_StyledBackground, False)
-        self.intervals: list[Interval] = []
+        self.pages: list[SchedulePage] = [SchedulePage("", "")]
+        self.page_index = 0
+        self.page_buttons: list[QPushButton] = []
         self.now = datetime.now().astimezone()
         self.selected_day = 0  # 0 = today, 1 = tomorrow
         self.palette_ = resolve_palette("dark", STATUS_COLORS["unknown"])
@@ -212,6 +224,14 @@ class SchedulePanel(QWidget):
         return font
 
     @property
+    def page(self) -> SchedulePage:
+        return self.pages[self.page_index]
+
+    @property
+    def intervals(self) -> list[Interval]:
+        return self.page.intervals
+
+    @property
     def day_start(self) -> datetime:
         base = self.now.replace(hour=0, minute=0, second=0, microsecond=0)
         return base + timedelta(days=self.selected_day)
@@ -225,7 +245,14 @@ class SchedulePanel(QWidget):
         root = QVBoxLayout(self)
         self._root = root
 
+        # One button per tracked queue; hidden when there is only one.
+        self.page_row = QWidget()
+        self._page_layout = QHBoxLayout(self.page_row)
+        self._page_layout.setContentsMargins(0, 0, 0, 0)
+        root.addWidget(self.page_row)
+
         header = QHBoxLayout()
+        self._header = header
         self.dot = QLabel("●")
         self.title_label = QLabel()
         self.status_label = QLabel()
@@ -319,6 +346,10 @@ class SchedulePanel(QWidget):
             QPushButton#dayRight {{
                 border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: none;
             }}
+            QPushButton#page {{
+                border-radius: {self.px(9)}px; padding: {self.px(3)}px {self.px(10)}px;
+                font-size: {self.px(11)}px; min-height: {self.px(14)}px;
+            }}
             QPushButton:checked {{
                 background: {accent}; color: {btn_text_on_accent}; border-color: {accent};
             }}
@@ -346,23 +377,65 @@ class SchedulePanel(QWidget):
         self._refresh_texts()
 
     # ------------------------------------------------------------------ data
-    def update_schedule(self, intervals: list[Interval], now: datetime) -> None:
-        self.intervals = intervals
+    def set_pages(self, pages: list[SchedulePage], now: datetime) -> None:
+        """Stores the data without repainting (for a hidden window); keeps the selected queue."""
+        pages = pages or [SchedulePage("", "")]
+        selected = self.page.id
+        self.pages = pages
+        self.page_index = next((i for i, pg in enumerate(pages) if pg.id == selected), 0)
         self.now = now
-        status = compute_status(intervals, now).status
+
+    def update_pages(self, pages: list[SchedulePage], now: datetime) -> None:
+        self.set_pages(pages, now)
+        self.refresh()
+
+    def update_schedule(self, intervals: list[Interval], now: datetime, label: str = "") -> None:
+        """Single-queue shortcut (used by the settings preview)."""
+        self.update_pages([SchedulePage(self.page.id, label or self.page.label, intervals)], now)
+
+    def refresh(self) -> None:
+        self._rebuild_page_buttons()
+        status = compute_status(self.intervals, self.now).status
         if status != self._status:
             self._status = status
             self._restyle()
         self._refresh_texts()
 
+    def select_page(self, index: int) -> None:
+        self.page_index = max(0, min(index, len(self.pages) - 1))
+        self.refresh()
+
     def select_day(self, day: int) -> None:
         self.selected_day = day
         self._refresh_texts()
 
+    def _rebuild_page_buttons(self) -> None:
+        labels = [pg.label for pg in self.pages] if len(self.pages) > 1 else []
+        if [b.text() for b in self.page_buttons] != labels:
+            for btn in self.page_buttons:
+                self._page_layout.removeWidget(btn)
+                btn.deleteLater()
+            self.page_buttons = []
+            for i, text in enumerate(labels):
+                btn = QPushButton(text)
+                btn.setObjectName("page")
+                btn.setCheckable(True)
+                btn.setCursor(Qt.PointingHandCursor)
+                btn.clicked.connect(lambda _=False, n=i: self.select_page(n))
+                self._page_layout.addWidget(btn)
+                self.page_buttons.append(btn)
+        for i, btn in enumerate(self.page_buttons):
+            btn.setChecked(i == self.page_index)
+        self.page_row.setVisible(bool(self.page_buttons))
+        # With queue buttons the selected one already names the queue: the status moves next to the dot.
+        several = bool(self.page_buttons)
+        self.title_label.setVisible(not several)
+        self._header.setStretchFactor(self.status_label, 1 if several else 0)
+        self.status_label.setAlignment((Qt.AlignLeft if several else Qt.AlignRight) | Qt.AlignVCenter)
+
     def _refresh_texts(self) -> None:
-        c = self.config
         info = compute_status(self.intervals, self.now)
-        self.title_label.setText(tr("queue.label", queue=c.queue))
+        self.title_label.setText(self.page.label)
         left = format_countdown(info.countdown, show_seconds=False) if info.countdown else ""
         short = status_short_label(info.status)
         self.status_label.setText(f"{short} · {left}" if left else short)
@@ -423,17 +496,17 @@ class SchedulePopup(QWidget):
         self.panel.retranslate()
         self.adjustSize()
 
-    def update_schedule(self, intervals: list[Interval], now: datetime) -> None:
+    def update_pages(self, pages: list[SchedulePage], now: datetime) -> None:
         if self.isVisible():
-            self.panel.update_schedule(intervals, now)
+            self.panel.update_pages(pages, now)
             self.adjustSize()
         else:  # keep the data; the panel is refreshed when the window is shown
-            self.panel.intervals, self.panel.now = intervals, now
+            self.panel.set_pages(pages, now)
 
     def show_near(self, x: int, y: int, screen_rect: tuple[int, int, int, int]) -> None:
         """Shows the window next to the point (the tray icon), kept inside the screen."""
         self.panel.selected_day = 0
-        self.panel.update_schedule(self.panel.intervals, self.panel.now)
+        self.panel.refresh()
         self.adjustSize()
         sx, sy, sw, sh = screen_rect
         px = min(max(sx + 8, x - self.width() // 2), sx + sw - self.width() - 8)

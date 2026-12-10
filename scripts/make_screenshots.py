@@ -34,7 +34,7 @@ from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 
 from power_monitor import config as config_module  # noqa: E402
 from power_monitor import i18n  # noqa: E402
-from power_monitor.config import OVERLAY_MODES, THEMES, AppConfig  # noqa: E402
+from power_monitor.config import OVERLAY_MODES, THEMES, AppConfig, QueueConfig  # noqa: E402
 from power_monitor.i18n import tr  # noqa: E402
 from power_monitor.models import Interval  # noqa: E402
 
@@ -48,6 +48,17 @@ def schedule() -> list[Interval]:
     day = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
     spans = [(8, 10, "off"), (13, 15, "possible"), (18, 20.5, "off"), (32, 35, "off"), (41, 43, "possible")]
     return [Interval(day + timedelta(hours=a), day + timedelta(hours=b), kind) for a, b, kind in spans]
+
+
+def schedule_other() -> list[Interval]:
+    """A second queue for the multi-queue images."""
+    day = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
+    spans = [(12, 12.5, "possible"), (12.5, 15, "off"), (21, 23, "off")]
+    return [Interval(day + timedelta(hours=a), day + timedelta(hours=b), kind) for a, b, kind in spans]
+
+
+HOME_NAME = {"uk": "Дім", "ru": "Дом", "en": "Home"}  # example queue name in the images
+GROUPS = ["1.1", "1.2", "2.1", "2.2", "3.1", "3.2", "4.1", "4.2", "5.1", "5.2", "6.1", "6.2"]
 
 
 def grab(widget, window_background: bool = False) -> QImage:
@@ -102,12 +113,13 @@ def compose(items: list[tuple[str, QImage]], columns: int, path: Path, gap: int 
     p.end()
     path.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(str(path))
-    print("wrote", path.relative_to(ROOT))
+    print("wrote", path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
 
 
 def render_language(lang: str) -> None:
+    from power_monitor.models import compute_status, next_event_text
     from power_monitor.overlay import OverlayWidget
-    from power_monitor.popup import SchedulePanel
+    from power_monitor.popup import SchedulePage, SchedulePanel
     from power_monitor.settings_dialog import SettingsDialog
     from power_monitor.toast import ToastWidget
 
@@ -118,10 +130,9 @@ def render_language(lang: str) -> None:
     next_text = tr("next.on_at", time="10:00")
     hint = tr("hint.short_window", minutes=45, threshold=60)
 
-    def overlay(**kw) -> QImage:
-        cfg = AppConfig(**kw)
-        w = OverlayWidget(cfg)
-        w.update_state("off", countdown, next_text, ivs, NOW, hint)
+    def overlay(state=None, **kw) -> QImage:
+        w = OverlayWidget(QueueConfig(**kw))
+        w.update_state(*(state or ("off", countdown, next_text, ivs, NOW, hint)))
         return grab(w)
 
     compose(
@@ -138,9 +149,16 @@ def render_language(lang: str) -> None:
         out / "overlay-themes.png",
     )
 
+    home = HOME_NAME[lang]
+    other_ivs = schedule_other()
+    pages = [
+        SchedulePage("a", home, ivs),
+        SchedulePage("b", tr("queue.label", queue="4.1"), other_ivs),
+    ]
+
     def panel(**kw) -> QImage:
         w = SchedulePanel(AppConfig(**kw), on_refresh=lambda: None, on_settings=lambda: None)
-        w.update_schedule(ivs, NOW)
+        w.update_pages(pages, NOW)
         return grab(w)
 
     compose(
@@ -154,19 +172,39 @@ def render_language(lang: str) -> None:
     )
 
     toasts = [
-        ToastWidget(tr("notify.off_soon.title"), tr("notify.off_soon.body", minutes=14, time="18:00", queue="4.2"),
+        ToastWidget(tr("notify.off_soon.title", queue_label=home), tr("notify.off_soon.body", minutes=14, time="18:00"),
                     "#ef4444", 60000, lambda _: None),
-        ToastWidget(tr("notify.on_soon.title"), tr("notify.on_soon.body", minutes=5, time="10:00"),
-                    "#22c55e", 60000, lambda _: None),
+        ToastWidget(tr("notify.on_soon.title", queue_label=tr("queue.label", queue="4.1")),
+                    tr("notify.on_soon.body", minutes=5, time="10:00"), "#22c55e", 60000, lambda _: None),
     ]  # fmt: skip
     compose([("", grab(t)) for t in toasts], 1, out / "notifications.png")
 
-    cfg = AppConfig()
+    # Several queues: each with its own overlay (here: a card for home, a compact line for 4.1).
+    other = compute_status(other_ivs, NOW)
+    compose(
+        [
+            (home, overlay(name=home)),
+            (
+                tr("queue.label", queue="4.1"),
+                overlay(
+                    ("on", other.countdown, next_event_text(other), other_ivs, NOW, ""),
+                    queue="4.1",
+                    overlay_mode="compact",
+                    overlay_theme="light",
+                ),
+            ),
+        ],
+        2,
+        out / "queues-overlays.png",
+    )
+
+    cfg = AppConfig(queues=[QueueConfig(queue="4.2", name=home), QueueConfig(queue="4.1")])
     for tab, name in (
+        (SettingsDialog.TAB_QUEUES, "settings-queues.png"),
         (SettingsDialog.TAB_OVERLAY_LOOK, "settings-overlay.png"),
         (SettingsDialog.TAB_POPUP, "settings-schedule-window.png"),
     ):
-        dlg = SettingsDialog(cfg, [], initial_tab=tab, schedule=(ivs, NOW))
+        dlg = SettingsDialog(cfg, {"mykolaiv": GROUPS}, initial_tab=tab, schedule=(ivs, NOW))
         dlg.show()  # let the layouts settle so the dialog gets its real (minimum) size
         QApplication.processEvents()
         dlg.adjustSize()

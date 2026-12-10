@@ -16,7 +16,7 @@ from PySide6.QtCore import QPoint, QRectF, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
-from power_monitor.config import OVERLAY_MODES, THEMES, AppConfig
+from power_monitor.config import OVERLAY_MODES, THEMES, QueueConfig
 from power_monitor.i18n import labels, tr
 from power_monitor.models import STATUS_COLORS, STATUSES, Interval, current_period, status_short_label
 from power_monitor.overlay_style import (
@@ -42,10 +42,12 @@ def _qcolor(rgba: tuple[int, int, int, int]) -> QColor:
 
 
 class OverlayWidget(QWidget):
-    config_changed = Signal()  # emitted after the overlay itself changed + saved the config
+    """The overlay of one tracked queue; ``config`` is that queue's :class:`QueueConfig`."""
+
+    config_changed = Signal()  # the overlay changed its own settings (menu, drag, wheel): save them
     settings_requested = Signal()
 
-    def __init__(self, config: AppConfig) -> None:
+    def __init__(self, config: QueueConfig) -> None:
         super().__init__()
         self.config = config
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -66,7 +68,7 @@ class OverlayWidget(QWidget):
         self.apply_config()
 
     # ------------------------------------------------------------------ config
-    def apply_config(self, config: Optional[AppConfig] = None) -> None:
+    def apply_config(self, config: Optional[QueueConfig] = None) -> None:
         """Re-reads settings. Passing ``config`` swaps the config object (used for live preview)."""
         if config is not None:
             self.config = config
@@ -86,7 +88,6 @@ class OverlayWidget(QWidget):
 
     def _save_and_notify(self) -> None:
         self.config.sanitize()
-        self.config.save()
         self.apply_config()
         self.config_changed.emit()
 
@@ -166,7 +167,7 @@ class OverlayWidget(QWidget):
         return status_short_label(self._status)
 
     def _queue_text(self) -> str:
-        return tr("queue.short", queue=self.config.queue)
+        return self.config.short_label()
 
     def _radius(self, height: float) -> float:
         return min(self.config.overlay_corner_radius * self._s, height / 2)
