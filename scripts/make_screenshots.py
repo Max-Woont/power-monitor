@@ -50,6 +50,14 @@ def schedule() -> list[Interval]:
     return [Interval(day + timedelta(hours=a), day + timedelta(hours=b), kind) for a, b, kind in spans]
 
 
+def windows() -> list[Interval]:
+    """Template hours with a possible outage (Mykolaiv style: 4 of every 6 hours)."""
+    day = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
+    return [
+        Interval(day + timedelta(hours=h), day + timedelta(hours=h + 4), "window") for h in range(0, 48, 6)
+    ]
+
+
 def schedule_other() -> list[Interval]:
     """A second queue for the multi-queue images."""
     day = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -126,13 +134,14 @@ def render_language(lang: str) -> None:
     i18n.set_language(lang)
     out = OUT / lang
     ivs = schedule()
+    wins = windows()
     countdown = ivs[0].end - NOW
     next_text = tr("next.on_at", time="10:00")
     hint = tr("hint.short_window", minutes=45, threshold=60)
 
     def overlay(state=None, **kw) -> QImage:
         w = OverlayWidget(QueueConfig(**kw))
-        w.update_state(*(state or ("off", countdown, next_text, ivs, NOW, hint)))
+        w.update_state(*(state or ("off", countdown, next_text, ivs, NOW, hint)), wins)
         return grab(w)
 
     compose(
@@ -152,8 +161,8 @@ def render_language(lang: str) -> None:
     home = HOME_NAME[lang]
     other_ivs = schedule_other()
     pages = [
-        SchedulePage("a", home, ivs),
-        SchedulePage("b", tr("queue.label", queue="4.1"), other_ivs),
+        SchedulePage("a", home, ivs, wins),
+        SchedulePage("b", tr("queue.label", queue="4.1"), other_ivs, wins),
     ]
 
     def panel(**kw) -> QImage:

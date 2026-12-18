@@ -24,7 +24,7 @@ DATA_SOURCE_URL = "https://github.com/mrkaktuz/outages-data"
 def normalize_feed(region: str, data: dict) -> dict:
     """Applies temporary fixes for known upstream feed problems (see workarounds.py)."""
     if region == "mykolaiv":
-        return workarounds.fix_mykolaiv_sure_off(data)
+        return workarounds.fix_mykolaiv_feed(data)
     return data
 
 

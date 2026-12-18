@@ -363,3 +363,13 @@ def test_tray_queue_choice_follows_queue_list(make_dialog):
     assert dlg.tray_queue_combo.isEnabled() and dlg.tray_queue_combo.count() == 3
     dlg.apply_to_config()
     assert cfg.tray_queue == ""
+
+
+def test_outage_windows_checkbox(make_dialog):
+    cfg = AppConfig()
+    assert cfg.show_outage_windows is True
+    dlg = make_dialog(cfg)
+    assert dlg.windows_check.isChecked()
+    dlg.windows_check.setChecked(False)
+    dlg.apply_to_config()
+    assert cfg.show_outage_windows is False

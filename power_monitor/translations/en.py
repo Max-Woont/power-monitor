@@ -138,6 +138,8 @@ STRINGS = {
     "settings.poll": "Update interval:",
     "settings.charge": "Charging window threshold:",
     "settings.possible_as_off": "Treat possible outages as outages",
+    "settings.show_windows": "Show hours when an outage is possible by the template",
+    "settings.show_windows_hint": "Only the Mykolaiv region has this data so far. On the timelines it is a pale yellow hatching: power is on there unless the schedule has an outage.",
     "settings.group.style": "Mode and look",
     "settings.group.look": "Look",
     "settings.group.elements": "Elements",

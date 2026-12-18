@@ -76,3 +76,37 @@ def test_line_ends_stay_rounded(qapp, day):
     assert rgb(img, 0, 0)[3] == 0, "corner outside the rounded end must stay transparent"
     assert rgb(img, W - 1, 0)[3] == 0
     assert rgb(img, 2, H // 2)[:3] == hex_rgb(STATUS_COLORS["off"]), "segment follows the rounded end"
+
+
+def render_with_windows(qapp, intervals, windows, start, end):
+    from PySide6.QtCore import QRectF, Qt
+    from PySide6.QtGui import QImage, QPainter
+
+    from power_monitor.painting import draw_timeline
+
+    img = QImage(W, H, QImage.Format_ARGB32)
+    img.fill(Qt.transparent)
+    p = QPainter(img)
+    draw_timeline(p, QRectF(0, 0, W, H), intervals, start, end, windows=windows)
+    p.end()
+    return img
+
+
+def test_template_windows_are_hatched_under_outages(qapp, day):
+    """Window 6-12 h with an outage 9-10 h: hatched yellow-green, the outage stays solid red."""
+    end = day + timedelta(hours=24)
+    img = render_with_windows(
+        qapp, make_intervals(day, [(9, 10, "off")]), make_intervals(day, [(6, 12, "window")]), day, end
+    )
+    green = hex_rgb(STATUS_COLORS["on"])
+    window_pixels = {rgb(img, x, y)[:3] for x in range(62, 88) for y in range(2, H - 2)}
+    assert green not in window_pixels, "the window is tinted"
+    assert len(window_pixels) >= 2, "and striped"
+    assert rgb(img, 95, H // 2)[:3] == hex_rgb(STATUS_COLORS["off"]), "outages are drawn on top"
+    assert rgb(img, 150, H // 2)[:3] == green, "outside the window: plain green"
+
+
+def test_no_windows_means_plain_line(qapp, day):
+    end = day + timedelta(hours=24)
+    plain = render_with_windows(qapp, [], [], day, end)
+    assert rgb(plain, 70, H // 2)[:3] == hex_rgb(STATUS_COLORS["on"])

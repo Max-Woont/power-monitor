@@ -22,6 +22,7 @@ A floating countdown to the next change: how long until the power goes off or co
 settings, from the right-click menu or by **double-clicking** the overlay.
 
 The timeline shows the next hours: green means power, red an outage, yellow a possible outage.
+Pale yellow hatching (Mykolaiv region) marks hours when an outage is possible by the supplier's template.
 
 ## Themes and colours
 
@@ -135,9 +136,11 @@ Schedules come from [outages-data](https://github.com/mrkaktuz/outages-data)
 ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), credited in the app as well.
 This is not an official product of any power distribution company; always check the original source.
 
-Mykolaiv region: outages-data currently drops the outages the site marks as "sure off", so the app
-rebuilds that region's schedule from the site's own data included in the feed
-([`workarounds.py`](power_monitor/workarounds.py)). This is temporary until the feed is fixed.
+Mykolaiv region: outages-data currently drops two of the site's types: "sure off" outages and the
+"outage possible" hours from the outage templates. The app rebuilds that region's schedule from the site's
+own data included in the feed ([`workarounds.py`](power_monitor/workarounds.py)): "sure off" counts as an
+outage, template hours are drawn as hatching on the timelines (Settings → **General**, can be turned off).
+This is temporary until the feed handles them.
 
 ## AI assistance
 

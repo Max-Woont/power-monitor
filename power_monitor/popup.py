@@ -59,6 +59,7 @@ class SchedulePage:
     id: str
     label: str
     intervals: list[Interval] = field(default_factory=list)
+    windows: list[Interval] = field(default_factory=list)  # template hours with a possible outage
 
 
 class _Scaled:
@@ -102,6 +103,7 @@ class DayBar(QWidget, _Scaled):
             tick_color=QColor(0, 0, 0, 60),
             now=now,
             now_color=QColor(*pal.text[:3]),
+            windows=panel.page.windows,
         )
         p.setFont(self.font_px(10))
         p.setPen(QColor(*pal.muted))

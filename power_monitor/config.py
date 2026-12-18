@@ -235,6 +235,7 @@ class AppConfig:
     queues: list[QueueConfig] = field(default_factory=lambda: [QueueConfig()])
     poll_interval_min: int = 5
     treat_possible_as_off: bool = False
+    show_outage_windows: bool = True  # template hours with a possible outage, drawn on the timelines
 
     # Notifications & QOL (shared by all queues)
     quiet_hours_enabled: bool = True
