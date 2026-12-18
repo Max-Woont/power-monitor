@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -29,6 +29,9 @@ class Interval:
     start: datetime
     end: datetime
     kind: str  # "off" | "possible"
+    # Where the feed took it from: "fact" (the published schedule), "preset" (DTEK's weekly
+    # template, used for days without a published schedule) or "" when unknown. Not compared.
+    origin: str = field(default="", compare=False)
 
     @property
     def duration_minutes(self) -> int:
@@ -46,7 +49,7 @@ def parse_intervals(raw_data: dict, queue: str, treat_possible_as_off: bool = Fa
             if treat_possible_as_off and kind == "possible":
                 kind = "off"
             if end > start:
-                parsed.append(Interval(start=start, end=end, kind=kind))
+                parsed.append(Interval(start=start, end=end, kind=kind, origin=str(item.get("origin") or "")))
         except Exception:
             continue
     parsed.sort(key=lambda x: x.start)
@@ -80,10 +83,28 @@ def merge_adjacent_intervals(intervals: list[Interval]) -> list[Interval]:
     for iv in intervals[1:]:
         prev = merged[-1]
         if prev.kind == iv.kind and prev.end >= iv.start:
-            merged[-1] = Interval(start=prev.start, end=max(prev.end, iv.end), kind=prev.kind)
+            origin = prev.origin if prev.origin == iv.origin else "mixed"
+            merged[-1] = Interval(start=prev.start, end=max(prev.end, iv.end), kind=prev.kind, origin=origin)
         else:
             merged.append(iv)
     return merged
+
+
+def day_from_template(intervals: list[Interval], day_start: datetime) -> bool:
+    """True when the day's schedule comes only from DTEK's weekly template (no published schedule).
+
+    A day without intervals is not marked: it may simply have no outages.
+    """
+    day_end = day_start + timedelta(days=1)
+    day = [iv for iv in intervals if iv.end > day_start and iv.start < day_end]
+    return bool(day) and all(iv.origin == "preset" for iv in day)
+
+
+def notice_text(raw_data: dict) -> str:
+    """The supplier's banner (e.g. DTEK "technical works") the feed carries, or ""."""
+    notice = raw_data.get("notice")
+    text = notice.get("text") if isinstance(notice, dict) else notice
+    return " ".join(str(text).split()) if isinstance(text, str) else ""
 
 
 def compute_schedule_hash(raw_data: dict, queue: str) -> str:

@@ -205,3 +205,36 @@ def test_hidden_popup_stores_pages(qapp, pages, day):
     popup.show_near(100, 100, (0, 0, 1200, 900))
     assert [b.text() for b in popup.panel.page_buttons] == ["Home", "Group 4.1", "Empty"]
     popup.hide()
+
+
+# ------------------------------------------------- supplier notice and template days
+def preset_page(day, notice=""):
+    from power_monitor.models import Interval
+
+    ivs = [
+        Interval(day + timedelta(hours=1), day + timedelta(hours=3), "possible", "preset"),
+        Interval(day + timedelta(hours=26), day + timedelta(hours=27), "off", "fact"),
+    ]
+    return SchedulePage("a", "Group 4.2", ivs, [], notice)
+
+
+def test_supplier_notice(panel, day):
+    panel.update_pages([preset_page(day, "Технічні роботи")], day + timedelta(hours=9))
+    assert not panel.notice_label.isHidden() and panel.notice_label.text() == "Технічні роботи"
+    panel.update_pages([preset_page(day)], day + timedelta(hours=9))
+    assert panel.notice_label.isHidden()
+
+
+def test_template_day_is_marked(panel, day):
+    panel.update_pages([preset_page(day)], day + timedelta(hours=9))
+    assert not panel.template_label.isHidden()
+    assert panel.template_label.text() == tr("popup.from_template")
+    panel.select_day(1)  # tomorrow has a published schedule
+    assert panel.template_label.isHidden()
+
+
+def test_published_or_empty_day_is_not_marked(panel, day, schedule):
+    panel.update_schedule(schedule, day + timedelta(hours=9))
+    assert panel.template_label.isHidden()
+    panel.update_schedule([], day + timedelta(hours=9))
+    assert panel.template_label.isHidden()

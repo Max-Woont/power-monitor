@@ -72,6 +72,7 @@ STRINGS = {
     "popup.day_today": "Сьогодні, {date}",
     "popup.day_tomorrow": "Завтра, {date}",
     "popup.no_outages": "Відключень у графіку немає",
+    "popup.from_template": "За тижневим шаблоном: опублікованого графіка на цей день ще немає.",
     "popup.summary": "Без світла: {off} год",
     "popup.summary_possible": " · можливих: {possible} год",
     "popup.refresh": "Оновити",

@@ -20,7 +20,14 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 from power_monitor.config import AppConfig
 from power_monitor.i18n import tr
-from power_monitor.models import STATUS_COLORS, Interval, compute_status, status_label, status_short_label
+from power_monitor.models import (
+    STATUS_COLORS,
+    Interval,
+    compute_status,
+    day_from_template,
+    status_label,
+    status_short_label,
+)
 from power_monitor.overlay_style import format_countdown, mix, resolve_palette, rgb_to_hex
 from power_monitor.painting import draw_timeline
 from power_monitor.providers import DATA_SOURCE_URL
@@ -60,6 +67,7 @@ class SchedulePage:
     label: str
     intervals: list[Interval] = field(default_factory=list)
     windows: list[Interval] = field(default_factory=list)  # template hours with a possible outage
+    notice: str = ""  # the supplier's banner for this queue's region (e.g. DTEK technical works)
 
 
 class _Scaled:
@@ -265,6 +273,12 @@ class SchedulePanel(QWidget):
         header.addWidget(self.status_label)
         root.addLayout(header)
 
+        # The supplier's banner (DTEK: "technical works, some services are unavailable", ...).
+        self.notice_label = QLabel()
+        self.notice_label.setWordWrap(True)
+        self.notice_label.hide()
+        root.addWidget(self.notice_label)
+
         days = QHBoxLayout()
         days.setSpacing(0)
         self.day_buttons = [QPushButton(), QPushButton()]
@@ -278,6 +292,11 @@ class SchedulePanel(QWidget):
 
         self.day_bar = DayBar(self)
         root.addWidget(self.day_bar)
+        # Shown for days that only have DTEK's weekly template, not a published schedule.
+        self.template_label = QLabel()
+        self.template_label.setWordWrap(True)
+        self.template_label.hide()
+        root.addWidget(self.template_label)
         self.list_widget = IntervalList(self)
         root.addWidget(self.list_widget)
 
@@ -362,6 +381,13 @@ class SchedulePanel(QWidget):
         self.title_label.setStyleSheet(f"color: {text};")
         self.status_label.setStyleSheet(f"color: {muted}; font-size: {self.px(12)}px;")
         self.summary_label.setStyleSheet(f"color: {muted}; font-size: {self.px(11)}px;")
+        warn = STATUS_COLORS["possible"]
+        self.notice_label.setStyleSheet(
+            f"color: {text}; background: {_css_rgba((*QColor(warn).getRgb()[:3], 40))};"
+            f"border-left: {self.px(3)}px solid {warn}; border-radius: {self.px(4)}px;"
+            f"padding: {self.px(5)}px {self.px(8)}px; font-size: {self.px(11)}px;"
+        )
+        self.template_label.setStyleSheet(f"color: {muted}; font-size: {self.px(11)}px; font-style: italic;")
         self.source_label.setText(
             f'<a style="color:{muted}; text-decoration: underline;" href="{DATA_SOURCE_URL}">'
             f"{tr('popup.source')}</a>"
@@ -453,6 +479,12 @@ class SchedulePanel(QWidget):
         if possible:
             summary += tr("popup.summary_possible", possible=f"{possible:.1f}")
         self.summary_label.setText(summary)
+
+        self.notice_label.setText(self.page.notice)
+        self.notice_label.setVisible(bool(self.page.notice))
+        from_template = day_from_template(self.intervals, self.day_start)
+        self.template_label.setText(tr("popup.from_template") if from_template else "")
+        self.template_label.setVisible(from_template)
 
         self.list_widget.updateGeometry()
         self.day_bar.updateGeometry()

@@ -221,3 +221,54 @@ def test_schedule_hash_ignores_template_windows():
     base = {"schedules": {"4.2": {"intervals": [{"start": "a", "end": "b"}], "windows": []}}}
     other = {"schedules": {"4.2": {"intervals": [{"start": "a", "end": "b"}], "windows": [{"start": "x"}]}}}
     assert compute_schedule_hash(base, "4.2") == compute_schedule_hash(other, "4.2")
+
+
+# ------------------------------------------------------------ origin and notice
+def _feed_with_origins(origins):
+    """Outages 01-02, 05-06, ... with the given origins (one per interval)."""
+    items = []
+    for i, origin in enumerate(origins):
+        start = 1 + 4 * i
+        items.append(
+            {
+                "start": f"2026-11-24T{start:02d}:00:00+02:00",
+                "end": f"2026-11-24T{start + 1:02d}:00:00+02:00",
+                "kind": "possible",
+                "origin": origin,
+            }
+        )
+    return {"schedules": {"4.2": {"intervals": items}}}
+
+
+def test_origin_is_read_but_not_compared():
+    ivs = parse_intervals(_feed_with_origins(["preset", "fact"]), "4.2")
+    assert [iv.origin for iv in ivs] == ["preset", "fact"]
+    plain = parse_intervals(_feed_with_origins(["", ""]), "4.2")
+    assert ivs == plain, "the origin does not change what an interval is"
+
+
+def test_merging_keeps_or_mixes_origin(day):
+    a = Interval(day, day + timedelta(hours=1), "off", "preset")
+    b = Interval(day + timedelta(hours=1), day + timedelta(hours=2), "off", "preset")
+    c = Interval(day + timedelta(hours=2), day + timedelta(hours=3), "off", "fact")
+    assert merge_adjacent_intervals([a, b])[0].origin == "preset"
+    assert merge_adjacent_intervals([a, b, c])[0].origin == "mixed"
+
+
+def test_day_from_template(day):
+    from power_monitor.models import day_from_template
+
+    preset = parse_intervals(_feed_with_origins(["preset", "preset"]), "4.2")
+    mixed = parse_intervals(_feed_with_origins(["preset", "fact"]), "4.2")
+    assert day_from_template(preset, day) is True
+    assert day_from_template(mixed, day) is False
+    assert day_from_template([], day) is False, "no outages is not the same as no schedule"
+    assert day_from_template(preset, day + timedelta(days=1)) is False
+
+
+def test_notice_text():
+    from power_monitor.models import notice_text
+
+    assert notice_text({"notice": {"text": "  Технічні\n роботи  ", "fetchedAt": "x"}}) == "Технічні роботи"
+    assert notice_text({"notice": "Plain text"}) == "Plain text"
+    assert notice_text({"notice": None}) == notice_text({}) == notice_text({"notice": {"text": 5}}) == ""
