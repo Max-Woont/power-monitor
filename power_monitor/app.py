@@ -21,6 +21,7 @@ from power_monitor.models import (
     compute_status,
     find_next_on_window_minutes,
     next_event_text,
+    notice_text,
     parse_intervals,
     parse_windows,
     status_label,
@@ -256,7 +257,16 @@ class PowerMonitorApp:
             self.show_popup(QCursor.pos())
 
     def _pages(self) -> list[SchedulePage]:
-        return [SchedulePage(m.config.id, m.config.label(), m.intervals, m.windows) for m in self.monitors]
+        return [
+            SchedulePage(
+                m.config.id,
+                m.config.label(),
+                m.intervals,
+                m.windows,
+                notice_text(self.feeds.get(m.config.region, {})),
+            )
+            for m in self.monitors
+        ]
 
     def show_popup(self, pos=None) -> None:
         pos = pos or QCursor.pos()

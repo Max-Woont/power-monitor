@@ -68,6 +68,9 @@ Left-click the tray icon (or tray menu → **Show schedule**): a page per queue,
 time, the list of outages with durations and the day's total. It has its own look settings, built the same
 way as the overlay's: theme, colours, scale, width, corners, font and elements.
 
+The window also shows the supplier's banner when there is one (e.g. DTEK's "technical works" notice) and
+marks days that only have DTEK's weekly template instead of a published schedule.
+
 ![Schedule window settings](docs/images/en/settings-schedule-window.png)
 
 ## Notifications

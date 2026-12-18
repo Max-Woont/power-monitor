@@ -72,6 +72,7 @@ STRINGS = {
     "popup.day_today": "Today, {date}",
     "popup.day_tomorrow": "Tomorrow, {date}",
     "popup.no_outages": "No outages scheduled",
+    "popup.from_template": "Weekly template: no published schedule for this day yet.",
     "popup.summary": "Without power: {off} h",
     "popup.summary_possible": " · possible: {possible} h",
     "popup.refresh": "Refresh",

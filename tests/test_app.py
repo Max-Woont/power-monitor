@@ -638,3 +638,12 @@ def test_template_reminders_on_real_data(make_app, feeds):
     bodies = [body for _, body, _ in window_notices(app)]
     assert len(bodies) == 1 and "02:00" in bodies[0]
     assert fix_mykolaiv_feed(real)["schedules"]["4.2"]["windows"]
+
+
+def test_pages_carry_the_region_notice(make_app, feeds):
+    feeds["ztoe"]["notice"] = {"text": "Технічні роботи", "fetchedAt": "x"}
+    app = make_app([QueueConfig(queue="4.2"), QueueConfig(region="ztoe", queue="1.1")])
+    assert [pg.notice for pg in app._pages()] == ["", "Технічні роботи"]
+    feed = dict(feeds["ztoe"], notice=None)
+    app._on_fetch_success("ztoe", feed)
+    assert app._pages()[1].notice == ""
