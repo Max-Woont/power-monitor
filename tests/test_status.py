@@ -186,3 +186,32 @@ def test_short_status_labels_fit_the_overlay():
         set_language(lang)
         for status in STATUSES:
             assert len(status_short_label(status)) <= 12, (lang, status)
+
+
+def test_parse_windows(day):
+    from power_monitor.models import parse_windows
+
+    raw = {
+        "schedules": {
+            "4.2": {
+                "intervals": [],
+                "windows": [
+                    {
+                        "start": "2026-11-24T06:00:00+02:00",
+                        "end": "2026-11-24T08:00:00+02:00",
+                        "kind": "window",
+                    },
+                    {
+                        "start": "2026-11-24T08:00:00+02:00",
+                        "end": "2026-11-24T10:00:00+02:00",
+                        "kind": "window",
+                    },
+                    {"start": "broken", "end": "2026-11-24T10:00:00+02:00"},
+                ],
+            }
+        }
+    }
+    (iv,) = parse_windows(raw, "4.2")
+    assert (iv.start.hour, iv.end.hour, iv.kind) == (6, 10, "window")
+    assert parse_windows(raw, "1.1") == [] and parse_windows({}, "4.2") == []
+    assert parse_intervals(raw, "4.2") == [], "windows are not outages"

@@ -58,6 +58,7 @@ class OverlayWidget(QWidget):
         self._next_text = tr("overlay.waiting")
         self._hint = ""
         self._intervals: list[Interval] = []
+        self._windows: list[Interval] = []  # template hours with a possible outage (background)
         self._now = datetime.now().astimezone()
         self._progress: Optional[float] = None
 
@@ -100,8 +101,10 @@ class OverlayWidget(QWidget):
         intervals: list[Interval],
         now: datetime,
         short_window_warning: str = "",
+        windows: Optional[list[Interval]] = None,
     ) -> None:
         self._status = status
+        self._windows = windows or []
         self._countdown = countdown
         self._next_text = next_text
         self._intervals = intervals
@@ -432,7 +435,10 @@ class OverlayWidget(QWidget):
         ticks: bool = False,
     ) -> None:
         end = self._now + timedelta(hours=self.config.overlay_timeline_hours)
-        draw_timeline(p, rect, self._intervals, self._now, end, radius, alpha, tick_hours=1 if ticks else 0)
+        draw_timeline(
+            p, rect, self._intervals, self._now, end, radius, alpha,
+            tick_hours=1 if ticks else 0, windows=self._windows,
+        )  # fmt: skip
 
     def paintEvent(self, event) -> None:  # noqa: N802
         pal = self._palette()

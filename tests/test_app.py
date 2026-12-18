@@ -528,3 +528,34 @@ def test_removing_the_followed_queue_falls_back_to_all(three, day):
     del three.config.queues[1]
     three.apply_settings()
     assert not three.tray_queue_menu_action.isVisible()
+
+
+# ------------------------------------------------------- outage template windows
+def test_template_windows_reach_overlay_and_popup(make_app, day, feeds):
+    feed = feeds["mykolaiv"]
+    feed["schedules"]["4.2"]["windows"] = [
+        {"start": at(day, 6).isoformat(), "end": at(day, 12).isoformat(), "kind": "window"}
+    ]
+    app = make_app()
+    app._on_fetch_success("mykolaiv", feed)
+    m = app.monitors[0]
+    assert [(w.start.hour, w.end.hour) for w in m.windows] == [(6, 12)]
+    app.tick_ui(at(day, 7))
+    assert m.overlay._windows == m.windows
+    assert app._pages()[0].windows == m.windows
+    assert m.overlay._status == "on", "a window alone is not an outage"
+    assert app.notifier.sent == []
+
+    app.config.show_outage_windows = False
+    app.apply_settings()
+    app.tick_ui(at(day, 7))
+    assert m.windows == [] and m.overlay._windows == []
+
+
+def test_queue_without_outages_has_power_not_no_data(make_app, day, feeds):
+    feeds["mykolaiv"]["schedules"]["5.1"] = {"intervals": []}
+    app = make_app([QueueConfig(queue="5.1"), QueueConfig(queue="9.9")])
+    app.tick_ui(at(day, 7))
+    assert app.monitors[0].overlay._status == "on"
+    assert app.monitors[1].overlay._status == "unknown", "a queue missing from the feed has no data"
+    assert app.tray.toolTip().splitlines()[1] == tr("tooltip.no_data", queue_label=label("9.9"))

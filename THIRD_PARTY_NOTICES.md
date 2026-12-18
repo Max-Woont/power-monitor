@@ -12,12 +12,14 @@ Copies of the license texts that are not linked to an upstream page are in the [
 - License: [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)
 - Used: the app downloads the published JSON schedules (`data` branch) at runtime and caches them locally.
   A trimmed snapshot of one Mykolaiv feed (5 Dec 2026) is stored as test data in
-  `tests/fixtures/mykolaiv_sure_off.json`, with this attribution in its `_note` field.
+  `tests/fixtures/mykolaiv_sure_off.json` and `tests/fixtures/mykolaiv_possible_outage.json`, with this
+  attribution in their `_note` field.
 - Changes: the app parses the schedules, merges adjacent intervals, may treat "possible" intervals as outages
   (a user setting) and displays the result. For the Mykolaiv region it rebuilds the schedules from the
-  source data included in the feed (`raw`), counting the site's `SURE_OFF` slots as outages, because the
-  published schedules currently leave them out (`power_monitor/workarounds.py`). The original data is not
-  modified at the source.
+  source data included in the feed (`raw`), counting the site's `SURE_OFF` slots as outages and showing its
+  `POSSIBLE_OUTAGE` (outage template) slots as hours when an outage is possible, because the published
+  schedules currently leave both out (`power_monitor/workarounds.py`). The original data is not modified at
+  the source.
 - Only the data is used. The outages-data collector code and web page are under a separate,
   non-free license and are **not** used or copied by this project.
 - The schedules originally come from the regional power distribution companies (DTEK, Zhytomyroblenergo,

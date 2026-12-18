@@ -53,6 +53,26 @@ def parse_intervals(raw_data: dict, queue: str, treat_possible_as_off: bool = Fa
     return merge_adjacent_intervals(parsed)
 
 
+def parse_windows(raw_data: dict, queue: str) -> list[Interval]:
+    """Hours when an outage is possible by the supplier's template (kind ``"window"``).
+
+    Only the Mykolaiv feed has them (added in ``workarounds``). They are a background for the
+    schedule: power is on there unless an outage interval says otherwise.
+    """
+    sched = raw_data.get("schedules", {}).get(queue, {})
+    parsed: list[Interval] = []
+    for item in sched.get("windows", []) if isinstance(sched, dict) else []:
+        try:
+            start = datetime.fromisoformat(item["start"])
+            end = datetime.fromisoformat(item["end"])
+            if end > start:
+                parsed.append(Interval(start=start, end=end, kind="window"))
+        except Exception:
+            continue
+    parsed.sort(key=lambda x: x.start)
+    return merge_adjacent_intervals(parsed)
+
+
 def merge_adjacent_intervals(intervals: list[Interval]) -> list[Interval]:
     if not intervals:
         return []

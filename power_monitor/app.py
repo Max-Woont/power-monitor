@@ -22,6 +22,7 @@ from power_monitor.models import (
     find_next_on_window_minutes,
     next_event_text,
     parse_intervals,
+    parse_windows,
     status_label,
     summarize_diff,
 )
@@ -89,6 +90,8 @@ class QueueMonitor:
         self.config = config
         self.overlay = overlay
         self.intervals: list[Interval] = []
+        self.windows: list[Interval] = []  # template hours with a possible outage (drawn only)
+        self.has_data = False  # the feed lists this queue (it may have no outages at all)
         self.last_hash: Optional[str] = None
         self.last_status: Optional[str] = None
         self.key = config.key
@@ -96,6 +99,8 @@ class QueueMonitor:
     def reset(self) -> None:
         """Forget the previous schedule (the queue or its region changed)."""
         self.intervals = []
+        self.windows = []
+        self.has_data = False
         self.last_hash = None
         self.last_status = None
         self.key = self.config.key
@@ -251,7 +256,7 @@ class PowerMonitorApp:
             self.show_popup(QCursor.pos())
 
     def _pages(self) -> list[SchedulePage]:
-        return [SchedulePage(m.config.id, m.config.label(), m.intervals) for m in self.monitors]
+        return [SchedulePage(m.config.id, m.config.label(), m.intervals, m.windows) for m in self.monitors]
 
     def show_popup(self, pos=None) -> None:
         pos = pos or QCursor.pos()
@@ -365,6 +370,8 @@ class PowerMonitorApp:
     def _reparse(self, m: QueueMonitor) -> None:
         feed = self.feeds.get(m.config.region, {})
         m.intervals = parse_intervals(feed, m.config.queue, self.config.treat_possible_as_off)
+        m.windows = parse_windows(feed, m.config.queue) if self.config.show_outage_windows else []
+        m.has_data = m.config.queue in (feed.get("schedules") or {})
 
     def _now(self) -> datetime:
         for m in self.monitors:
@@ -449,6 +456,8 @@ class PowerMonitorApp:
         """Updates one queue's overlay and notifications; returns its status and tooltip line."""
         q = m.config
         info = compute_status(m.intervals, now)
+        if info.status == "unknown" and m.has_data:  # the queue is in the feed, just no outages
+            info = StatusInfo("on", None, "", None)
         if info.status == "unknown":
             m.overlay.update_state("unknown", None, tr("overlay.no_queue_data"), [], now)
             return "unknown", tr("tooltip.no_data", queue_label=q.label())
@@ -477,7 +486,9 @@ class PowerMonitorApp:
             left = f"{mins // 60}:{mins % 60:02d}"
         else:
             left = "--:--"
-        m.overlay.update_state(info.status, info.countdown, next_text, m.intervals, now, short_warning)
+        m.overlay.update_state(
+            info.status, info.countdown, next_text, m.intervals, now, short_warning, m.windows
+        )
         return info.status, tr(
             "tooltip.status", queue_label=q.label(), status=status_label(info.status), left=left
         )

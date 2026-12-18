@@ -8,10 +8,10 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
 
 from power_monitor.models import STATUS_COLORS
-from power_monitor.overlay_style import timeline_segments
+from power_monitor.overlay_style import mix, timeline_segments
 
 
 def draw_timeline(
@@ -26,11 +26,15 @@ def draw_timeline(
     tick_color: Optional[QColor] = None,
     now: Optional[datetime] = None,
     now_color: Optional[QColor] = None,
+    windows=(),
 ) -> None:
     """Draws a "power on" line with outage segments for the window [start, end).
 
     Only the line as a whole has rounded ends: segments are plain rectangles cut to the
     line's rounded outline, so no green shows around red/yellow segments.
+
+    ``windows`` are hours when an outage is possible by the supplier's template (power is
+    still on): they get a pale yellow tint with stripes under the outage segments.
     """
     radius = rect.height() / 2 if radius is None else min(radius, rect.height() / 2)
     outline = QPainterPath()
@@ -42,6 +46,18 @@ def draw_timeline(
     on = QColor(STATUS_COLORS["on"])
     on.setAlpha(alpha)
     p.fillPath(outline, on)
+
+    if windows:
+        tint = QColor(mix(STATUS_COLORS["on"], STATUS_COLORS["possible"], 0.3))
+        tint.setAlpha(alpha)
+        stripes = QColor(STATUS_COLORS["possible"])
+        stripes.setAlpha(round(alpha * 0.8))
+        for x1, x2, _ in timeline_segments(windows, start, end, rect.x(), rect.width()):
+            seg = QPainterPath()
+            seg.addRect(QRectF(x1, rect.y(), x2 - x1, rect.height()))
+            area = outline.intersected(seg)
+            p.fillPath(area, tint)
+            p.fillPath(area, QBrush(stripes, Qt.BDiagPattern))
 
     for x1, x2, kind in timeline_segments(intervals, start, end, rect.x(), rect.width()):
         seg = QPainterPath()
