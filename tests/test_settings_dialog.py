@@ -373,3 +373,15 @@ def test_outage_windows_checkbox(make_dialog):
     dlg.windows_check.setChecked(False)
     dlg.apply_to_config()
     assert cfg.show_outage_windows is False
+
+
+def test_window_reminder_setting(make_dialog):
+    cfg = AppConfig()
+    assert cfg.queues[0].remind_before_window_min == 10
+    dlg = make_dialog(cfg)
+    dlg.rem_window_spin.setValue(0)
+    assert dlg.rem_window_spin.text() == tr("common.off")
+    dlg.notify_check.setChecked(False)
+    assert not dlg.rem_window_spin.isEnabled()
+    dlg.apply_to_config()
+    assert cfg.queues[0].remind_before_window_min == 0

@@ -42,6 +42,7 @@ INT_RANGES: dict[str, tuple[int, int]] = {
     "poll_interval_min": (1, 60),
     "remind_before_off_min": (0, 60),
     "remind_before_on_min": (0, 60),
+    "remind_before_window_min": (0, 60),
     "quiet_start_hour": (0, 23),
     "quiet_end_hour": (0, 23),
     "min_charge_window_min": (15, 240),
@@ -155,6 +156,7 @@ class QueueConfig:
     notify_enabled: bool = True  # status changes, schedule changes and reminders
     remind_before_off_min: int = 15
     remind_before_on_min: int = 5
+    remind_before_window_min: int = 10  # before hours when an outage is possible by the template; 0 = off
 
     # Overlay: behaviour
     overlay_visible: bool = True

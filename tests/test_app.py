@@ -559,3 +559,82 @@ def test_queue_without_outages_has_power_not_no_data(make_app, day, feeds):
     assert app.monitors[0].overlay._status == "on"
     assert app.monitors[1].overlay._status == "unknown", "a queue missing from the feed has no data"
     assert app.tray.toolTip().splitlines()[1] == tr("tooltip.no_data", queue_label=label("9.9"))
+
+
+# ------------------------------------------------- reminder before template hours
+def windowed_app(make_app, feeds, day, windows, **queue_kw):
+    feeds["mykolaiv"]["schedules"]["4.2"]["windows"] = [
+        {"start": at(day, a).isoformat(), "end": at(day, b).isoformat(), "kind": "window"} for a, b in windows
+    ]
+    return make_app([QueueConfig(queue="4.2", name="Home", **queue_kw)])
+
+
+def window_notices(app):
+    return [s for s in app.notifier.sent if s[0] == tr("notify.window_soon.title", queue_label="Home")]
+
+
+def test_reminder_before_template_hours(make_app, feeds, day):
+    app = windowed_app(make_app, feeds, day, [(2, 6)], remind_before_window_min=10)
+    app.tick_ui(at(day, 1.75))  # 15 min before: too early
+    assert window_notices(app) == []
+    app.tick_ui(at(day, 1.9))  # 6 min before
+    app.tick_ui(at(day, 1.95))  # once per window
+    (title, body, kind) = window_notices(app)[0]
+    assert len(window_notices(app)) == 1 and kind == "possible"
+    assert body == tr("notify.window_soon.body", minutes=6, start="02:00", end="06:00")
+
+
+def test_no_template_reminder_when_an_outage_starts_then(make_app, feeds, day):
+    """Window 08-12 starts with the 08-10 outage: "outage soon" covers it, no second notice."""
+    app = windowed_app(make_app, feeds, day, [(8, 12)], remind_before_window_min=10, remind_before_off_min=10)
+    app.tick_ui(at(day, 7.9))
+    assert window_notices(app) == []
+    assert tr("notify.off_soon.title", queue_label="Home") in app.notifier.titles()
+
+
+def test_template_reminder_can_be_off(make_app, feeds, day):
+    app = windowed_app(make_app, feeds, day, [(2, 6)], remind_before_window_min=0)
+    app.tick_ui(at(day, 1.9))
+    assert window_notices(app) == []
+    app = windowed_app(make_app, feeds, day, [(2, 6)], notify_enabled=False)
+    app.tick_ui(at(day, 1.9))
+    assert app.notifier.sent == []
+
+
+def test_template_reminder_follows_the_windows_setting(make_app, feeds, day):
+    app = windowed_app(make_app, feeds, day, [(2, 6)])
+    app.config.show_outage_windows = False
+    app.apply_settings()
+    app.tick_ui(at(day, 1.9))
+    assert window_notices(app) == []
+
+
+def test_template_change_alone_is_not_a_schedule_update(make_app, feeds, day):
+    app = windowed_app(make_app, feeds, day, [(2, 6)])
+    feed = feeds["mykolaiv"]
+    feed["schedules"]["4.2"]["windows"] = []
+    app._on_fetch_success("mykolaiv", feed)
+    assert app.notifier.sent == []
+    assert app.monitors[0].windows == []
+
+
+def test_template_reminders_on_real_data(make_app, feeds):
+    """18 Dec 2026, queue 4.2: template 02-06 has no outage (reminder), 08-12 starts with one (none)."""
+    import json
+    from pathlib import Path
+
+    from power_monitor.workarounds import fix_mykolaiv_feed
+
+    real = json.loads(
+        (Path(__file__).parent / "fixtures" / "mykolaiv_possible_outage.json").read_text("utf-8")
+    )
+    feeds["mykolaiv"] = real  # cached as downloaded; the app applies the fix itself
+    app = make_app([QueueConfig(queue="4.2", name="Home", remind_before_window_min=10)])
+    m = app.monitors[0]
+    assert m.windows, "the cache is fixed on load"
+    day0 = m.windows[0].start.replace(hour=0)
+    for hours in (1.9, 7.9, 13.9):
+        app.tick_ui(day0 + timedelta(hours=hours))
+    bodies = [body for _, body, _ in window_notices(app)]
+    assert len(bodies) == 1 and "02:00" in bodies[0]
+    assert fix_mykolaiv_feed(real)["schedules"]["4.2"]["windows"]

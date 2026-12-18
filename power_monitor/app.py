@@ -473,6 +473,7 @@ class PowerMonitorApp:
         m.last_status = info.status
         if q.notify_enabled:
             self._check_reminders(m, info, now)
+            self._check_window_reminder(m, now)
 
         short_warning = ""
         on_win = find_next_on_window_minutes(m.intervals, now)
@@ -523,3 +524,33 @@ class PowerMonitorApp:
                 now,
                 kind="on",
             )
+
+    def _check_window_reminder(self, m: QueueMonitor, now: datetime) -> None:
+        """Reminds before hours when an outage is possible by the template (Mykolaiv).
+
+        Skipped when the schedule itself has an outage (or a possible one) at that moment: then the
+        "outage soon" reminder already covers it.
+        """
+        q = m.config
+        if q.remind_before_window_min <= 0:
+            return
+        upcoming = next((w for w in m.windows if w.start > now), None)
+        if upcoming is None:
+            return
+        mins_left = int((upcoming.start - now).total_seconds() // 60)
+        if mins_left > q.remind_before_window_min:
+            return
+        if compute_status(m.intervals, upcoming.start).status != "on":
+            return
+        self.notifier.send_once(
+            f"window_{q.id}_{upcoming.start.isoformat()}",
+            tr("notify.window_soon.title", queue_label=q.label()),
+            tr(
+                "notify.window_soon.body",
+                minutes=mins_left,
+                start=upcoming.start.strftime("%H:%M"),
+                end=upcoming.end.strftime("%H:%M"),
+            ),
+            now,
+            kind="possible",
+        )

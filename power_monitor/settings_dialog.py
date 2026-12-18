@@ -357,7 +357,9 @@ class SettingsDialog(QDialog):
 
         left = QVBoxLayout()
         self.queue_list = QListWidget()
-        self.queue_list.setMinimumWidth(220)
+        self.queue_list.setMinimumWidth(260)
+        self.queue_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # long names end with "…"
+        self.queue_list.setTextElideMode(Qt.ElideRight)
         self.queue_list.currentRowChanged.connect(self._on_queue_row_changed)
         buttons = QHBoxLayout()
         self.add_queue_btn = QPushButton(tr("settings.queue_add"))
@@ -381,12 +383,15 @@ class SettingsDialog(QDialog):
         self.notify_check = _check(tr("settings.queue_notify"), True)
         self.rem_off_spin = _range_spin("remind_before_off_min", 15, tr("unit.min"), tr("common.off"))
         self.rem_on_spin = _range_spin("remind_before_on_min", 5, tr("unit.min"), tr("common.off"))
+        self.rem_window_spin = _range_spin("remind_before_window_min", 10, tr("unit.min"), tr("common.off"))
+        self.rem_window_spin.setToolTip(tr("settings.remind_window_tip"))
         form.addRow(tr("settings.queue_name"), self.name_edit)
         form.addRow(tr("settings.region"), self.region_combo)
         form.addRow(tr("settings.queue"), self.queue_combo)
         form.addRow("", self.notify_check)
         form.addRow(tr("settings.remind_off"), self.rem_off_spin)
         form.addRow(tr("settings.remind_on"), self.rem_on_spin)
+        form.addRow(tr("settings.remind_window"), self.rem_window_spin)
         self.queue_error_label = QLabel()
         self.queue_error_label.setWordWrap(True)
         self.queue_error_label.setStyleSheet("color: #dc2626;")
@@ -635,6 +640,7 @@ class SettingsDialog(QDialog):
             self.notify_check.setChecked(q.notify_enabled)
             self.rem_off_spin.setValue(q.remind_before_off_min)
             self.rem_on_spin.setValue(q.remind_before_on_min)
+            self.rem_window_spin.setValue(q.remind_before_window_min)
 
             _select(self.mode_combo, q.overlay_mode)
             self.opacity_slider.setValue(q.overlay_opacity)
@@ -667,6 +673,7 @@ class SettingsDialog(QDialog):
         q.notify_enabled = self.notify_check.isChecked()
         q.remind_before_off_min = self.rem_off_spin.value()
         q.remind_before_on_min = self.rem_on_spin.value()
+        q.remind_before_window_min = self.rem_window_spin.value()
 
         q.overlay_mode = self.mode_combo.currentData()
         q.overlay_opacity = self.opacity_slider.value()
@@ -777,6 +784,7 @@ class SettingsDialog(QDialog):
     def _queue_detail_widgets(self) -> list[QWidget]:
         return [
             self.region_combo, self.notify_check, self.rem_off_spin, self.rem_on_spin,
+            self.rem_window_spin,
         ]  # fmt: skip
 
     def _popup_widgets(self) -> list[QWidget]:
@@ -826,6 +834,7 @@ class SettingsDialog(QDialog):
         reminders = self.notify_check.isChecked()
         self.rem_off_spin.setEnabled(reminders)
         self.rem_on_spin.setEnabled(reminders)
+        self.rem_window_spin.setEnabled(reminders)
 
     def _reset_look(self) -> None:
         """Default look for the overlay of the selected queue (position and behaviour stay)."""

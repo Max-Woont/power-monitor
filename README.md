@@ -75,6 +75,8 @@ way as the overlay's: theme, colours, scale, width, corners, font and elements.
 ![Notifications](docs/images/en/notifications.png)
 
 - N minutes before an outage starts and before the power comes back, and when the schedule changes.
+- Mykolaiv region: N minutes before hours when an outage is possible by the template (not sent when the
+  schedule already has an outage then).
 - Quiet hours.
 - System notifications, the app's own pop-ups (they work even when Windows hides notifications) or both.
   Tray menu → **Test notification** checks delivery.
