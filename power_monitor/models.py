@@ -87,7 +87,13 @@ def merge_adjacent_intervals(intervals: list[Interval]) -> list[Interval]:
 
 
 def compute_schedule_hash(raw_data: dict, queue: str) -> str:
+    """Fingerprint of a queue's outages, to notice schedule changes.
+
+    Template windows are left out: a template change alone is not "the schedule was updated".
+    """
     sched = raw_data.get("schedules", {}).get(queue, {})
+    if isinstance(sched, dict):
+        sched = {k: v for k, v in sched.items() if k != "windows"}
     return hashlib.sha256(json.dumps(sched, sort_keys=True).encode("utf-8")).hexdigest()
 
 

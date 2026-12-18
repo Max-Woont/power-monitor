@@ -215,3 +215,9 @@ def test_parse_windows(day):
     assert (iv.start.hour, iv.end.hour, iv.kind) == (6, 10, "window")
     assert parse_windows(raw, "1.1") == [] and parse_windows({}, "4.2") == []
     assert parse_intervals(raw, "4.2") == [], "windows are not outages"
+
+
+def test_schedule_hash_ignores_template_windows():
+    base = {"schedules": {"4.2": {"intervals": [{"start": "a", "end": "b"}], "windows": []}}}
+    other = {"schedules": {"4.2": {"intervals": [{"start": "a", "end": "b"}], "windows": [{"start": "x"}]}}}
+    assert compute_schedule_hash(base, "4.2") == compute_schedule_hash(other, "4.2")
