@@ -9,7 +9,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from power_monitor import autostart, i18n  # noqa: E402
+from power_monitor import autostart, i18n, mykolaiv  # noqa: E402
 from power_monitor import config as config_module  # noqa: E402
 from power_monitor.models import Interval  # noqa: E402
 
@@ -55,6 +55,17 @@ def fake_autostart(monkeypatch):
     monkeypatch.setattr(autostart, "_BACKENDS", {"windows": backend, "linux": backend, "test": backend})
     monkeypatch.setattr(autostart, "_platform", lambda: "test")
     return store
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """Tests never reach off.energy.mk.ua; a test that needs answers passes its own session."""
+
+    class Offline:
+        def get(self, *_args, **_kwargs):
+            raise ConnectionError("network is disabled in tests")
+
+    monkeypatch.setattr(mykolaiv, "requests", Offline())
 
 
 @pytest.fixture(scope="session")

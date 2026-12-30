@@ -12,7 +12,6 @@ from conftest import make_intervals
 
 from power_monitor.config import AppConfig, QueueConfig
 from power_monitor.i18n import CATALOGS, current_language, tr
-from power_monitor.providers import save_cached_data
 
 
 def raw_feed(schedules: dict):
@@ -64,17 +63,22 @@ def feeds(day, schedule):
 
 
 @pytest.fixture
-def make_app(qapp, feeds):
+def make_app(qapp, feeds, monkeypatch):
+    """The app with ``feeds`` as the last downloaded data. ``regions`` adds available regions,
+    to test several regions although only Mykolaiv has a working source now."""
+    from power_monitor import app as app_module
+    from power_monitor import config as config_module
     from power_monitor.app import PowerMonitorApp
 
     apps = []
 
-    def factory(queues=None, cached=True, **cfg):
+    def factory(queues=None, cached=True, regions=(), **cfg):
         cfg.setdefault("language", "en")
         config = AppConfig(queues=queues or [QueueConfig(queue="4.2")], **cfg)
-        if cached:
-            for region, feed in feeds.items():
-                save_cached_data(region, feed)
+        available = ("mykolaiv", *regions)
+        monkeypatch.setattr(config_module, "AVAILABLE_REGIONS", available)
+        cache = {r: f for r, f in feeds.items() if r in available} if cached else {}
+        monkeypatch.setattr(app_module, "load_cached_data", lambda region: cache.get(region))
         app = PowerMonitorApp(qapp, config, start=False)
         app.notifier = FakeNotifier()
         apps.append(app)
@@ -301,7 +305,8 @@ def three(make_app):
             QueueConfig(queue="4.2", name="Home"),
             QueueConfig(queue="4.1"),
             QueueConfig(region="ztoe", queue="1.1", name="Dacha"),
-        ]
+        ],
+        regions=("ztoe",),
     )
 
 
@@ -451,12 +456,21 @@ def test_adding_and_removing_queues_at_runtime(make_app):
 
 
 def test_new_region_is_downloaded(make_app, monkeypatch):
+    app = make_app(regions=("ztoe",))
+    calls = []
+    monkeypatch.setattr(app, "fetch_schedule", lambda: calls.append(True))
+    app.config.queues.append(QueueConfig(region="ztoe", queue="1.1"))
+    app.apply_settings()
+    assert calls == [True]
+
+
+def test_unavailable_region_is_not_downloaded(make_app, monkeypatch):
     app = make_app()
     calls = []
     monkeypatch.setattr(app, "fetch_schedule", lambda: calls.append(True))
     app.config.queues.append(QueueConfig(region="dtek-kem", queue="1.1"))
     app.apply_settings()
-    assert calls == [True]
+    assert calls == [], "nothing to download for a region without a source"
 
 
 def test_overlay_menu_per_queue(three):
@@ -623,27 +637,82 @@ def test_template_reminders_on_real_data(make_app, feeds):
     import json
     from pathlib import Path
 
-    from power_monitor.workarounds import fix_mykolaiv_feed
+    from power_monitor.mykolaiv import build_feed
 
     real = json.loads(
         (Path(__file__).parent / "fixtures" / "mykolaiv_possible_outage.json").read_text("utf-8")
     )
-    feeds["mykolaiv"] = real  # cached as downloaded; the app applies the fix itself
+    feeds["mykolaiv"] = build_feed(real["raw"])  # what the app builds from the site's answer
     app = make_app([QueueConfig(queue="4.2", name="Home", remind_before_window_min=10)])
     m = app.monitors[0]
-    assert m.windows, "the cache is fixed on load"
+    assert m.windows
     day0 = m.windows[0].start.replace(hour=0)
     for hours in (1.9, 7.9, 13.9):
         app.tick_ui(day0 + timedelta(hours=hours))
     bodies = [body for _, body, _ in window_notices(app)]
     assert len(bodies) == 1 and "02:00" in bodies[0]
-    assert fix_mykolaiv_feed(real)["schedules"]["4.2"]["windows"]
 
 
 def test_pages_carry_the_region_notice(make_app, feeds):
     feeds["ztoe"]["notice"] = {"text": "Технічні роботи", "fetchedAt": "x"}
-    app = make_app([QueueConfig(queue="4.2"), QueueConfig(region="ztoe", queue="1.1")])
+    app = make_app([QueueConfig(queue="4.2"), QueueConfig(region="ztoe", queue="1.1")], regions=("ztoe",))
     assert [pg.notice for pg in app._pages()] == ["", "Технічні роботи"]
     feed = dict(feeds["ztoe"], notice=None)
     app._on_fetch_success("ztoe", feed)
     assert app._pages()[1].notice == ""
+
+
+# ------------------------------------------------- regions without a data source
+def test_queue_of_unavailable_region(make_app, day, feeds):
+    """A Kyiv queue kept from an older config: no download, no notifications, a clear message."""
+    app = make_app([QueueConfig(queue="4.2", name="Home"), QueueConfig(region="dtek-kem", queue="1.1")])
+    kyiv = app.monitors[1]
+    assert kyiv.intervals == [] and "dtek-kem" not in app.feeds
+    app.tick_ui(at(day, 9))
+    assert kyiv.overlay._status == "unknown"
+    assert kyiv.overlay._next_text == tr("overlay.region_unavailable")
+    assert app.tray.toolTip().splitlines()[1] == tr("tooltip.region_unavailable", queue_label=label("1.1"))
+    assert app.tray_status == "off", "the Mykolaiv queue still sets the icon"
+    assert app.config.queues[1].region == "dtek-kem", "the queue is kept for when the region returns"
+
+
+def test_fetch_skips_unavailable_regions(make_app, monkeypatch):
+    from power_monitor import app as app_module
+
+    started = []
+
+    class FakeThread:
+        def __init__(self):
+            self.started = type("S", (), {"connect": lambda *a: None})()
+
+        def isRunning(self):  # noqa: N802
+            return False
+
+        def start(self):
+            pass
+
+        def quit(self):
+            pass
+
+    class FakeWorker:
+        def __init__(self, region):
+            started.append(region)
+            self.finished = self.failed = type("S", (), {"connect": lambda *a: None})()
+
+        def moveToThread(self, thread):  # noqa: N802
+            pass
+
+        def run(self):
+            pass
+
+    monkeypatch.setattr(app_module, "QThread", FakeThread)
+    monkeypatch.setattr(app_module, "FetchWorker", FakeWorker)
+    app = make_app(
+        [
+            QueueConfig(queue="4.2"),
+            QueueConfig(region="ztoe", queue="1.1"),
+            QueueConfig(region="dtek-kem", queue="2.1"),
+        ]
+    )
+    app.fetch_schedule()
+    assert started == ["mykolaiv"]

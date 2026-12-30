@@ -1,36 +1,47 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Max-Woont
-"""Temporary fixes for problems in the upstream data feed (outages-data).
+"""Mykolaiv region: the schedule straight from the Mykolaivoblenergo site (off.energy.mk.ua).
 
-Mykolaiv: off.energy.mk.ua uses more outage types than the outages-data converter knows
-(``src/sources/mykolaiv/parse.js``, ``typeToInterval`` maps only ``OFF`` and ``PROBABLY_OFF``):
+The site has a public JSON API; three endpoints are joined:
 
-- ``SURE_OFF`` ("item-sure-off"): a definite outage. Upstream drops it, so those hours look like
-  power is on.
-- ``POSSIBLE_OUTAGE`` ("outage possible", from the outage templates): the hours when an outage may
-  happen at all, about 4 of every 6 hours. It is a background for the real schedule, not an
-  outage; upstream drops it too.
+- ``/api/outage-queue/by-type/3``: the sub-queues, ``[{id, name: "1.1" ... "6.2"}]``;
+- ``/api/schedule/time-series``: the 48 half-hour slots, ``[{id, start: "HH:MM:SS", end}]``
+  (the last ``end`` is "00:00:00", meaning 24:00);
+- ``/api/v2/schedule/active``: one entry per published day, ``[{from, to, series: [{time_series_id,
+  outage_queue_id, type}]}]``, where ``from`` is the UTC instant of 00:00 Kyiv time of that day.
 
-One slot can carry several types (a template slot that also has an outage). The feed carries the
-site's own answer in ``raw``, so here the Mykolaiv schedules are rebuilt from it: per slot the
-strongest type wins (OFF/SURE_OFF, then PROBABLY_OFF), and template hours become ``windows``.
+Slot types: ``OFF`` and ``SURE_OFF`` are outages, ``PROBABLY_OFF`` a possible outage (yellow),
+``POSSIBLE_OUTAGE`` the hours when an outage may happen by the outage templates (about 4 of every
+6 hours; drawn as a background, not an outage). One slot can carry several types: the strongest
+wins (OFF/SURE_OFF, then PROBABLY_OFF).
 
-Remove this module (and its call in ``providers.normalize_feed``) once upstream handles these
-types. Until then it is harmless for a fixed feed: rebuilding from ``raw`` gives the same intervals.
+The result has the same shape the app reads everywhere: ``{"groups", "schedules": {"1.1":
+{"name", "intervals", "windows"}}, ...}``. The cache keeps the site's answer (``raw``); a cache
+from 1.3 (an outages-data document, which embeds the same answer under ``raw``) is read as well.
 """
 
 from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+import requests
 
 log = logging.getLogger(__name__)
+
+BASE_URL = "https://off.energy.mk.ua"
+SITE_URL = f"{BASE_URL}/"
+QUEUES_PATH = "/api/outage-queue/by-type/3"
+SLOTS_PATH = "/api/schedule/time-series"
+ACTIVE_PATH = "/api/v2/schedule/active"
+REQUEST_TIMEOUT_S = 20
+HEADERS = {"Accept": "application/json", "User-Agent": "PowerMonitor (desktop app)"}
 
 # off.energy.mk.ua outage types -> interval kind, strongest first. Anything else (e.g. ON) = power.
 MYKOLAIV_KINDS = {"OFF": "off", "SURE_OFF": "off", "PROBABLY_OFF": "possible"}
 _KIND_ORDER = ("off", "possible")
 TEMPLATE_TYPE = "POSSIBLE_OUTAGE"  # outage possible by the template: drawn as a background window
-DROPPED_UPSTREAM = {"SURE_OFF", TEMPLATE_TYPE}
 
 
 # ---------------------------------------------------------------- Kyiv time
@@ -80,7 +91,7 @@ def _merge(spans: list[tuple[datetime, datetime, str]]) -> list[list]:
     return merged
 
 
-def mykolaiv_schedules_from_raw(raw: dict) -> dict[str, dict[str, list[dict]]]:
+def schedules_from_raw(raw: dict) -> dict[str, dict[str, list[dict]]]:
     """``{"1.1": {"intervals": [...], "windows": [...]}}`` built from the site's own data in ``raw``.
 
     Each item is ``{"start", "end", "kind"}``; windows have kind ``"window"``.
@@ -129,31 +140,75 @@ def mykolaiv_schedules_from_raw(raw: dict) -> dict[str, dict[str, list[dict]]]:
     }
 
 
-def fix_mykolaiv_feed(data: dict) -> dict:
-    """Returns the feed with Mykolaiv schedules rebuilt from ``raw`` when upstream dropped slots.
+# ------------------------------------------------------------------ the site
+def _get_json(path: str, session) -> object:
+    resp = session.get(BASE_URL + path, headers=HEADERS, timeout=REQUEST_TIMEOUT_S)
+    resp.raise_for_status()
+    return resp.json()
 
-    The input is never modified. Any unexpected shape leaves the feed as it is.
+
+def fetch_raw(session=None) -> dict:
+    """Downloads the site's answer as ``{"preset": {"queues", "slots"}, "fact": {"active"}}``.
+
+    Raises on network/HTTP errors and on an answer that is not what the site normally sends.
     """
-    try:
-        raw = data.get("raw")
-        series = [item for day in raw["fact"]["active"] for item in day["series"]]
-        if not any(str(item.get("type")) in DROPPED_UPSTREAM for item in series):
-            return data  # nothing that upstream loses
-        rebuilt = mykolaiv_schedules_from_raw(raw)
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
-        log.warning("Mykolaiv SURE_OFF workaround skipped, unexpected raw data: %s", exc)
-        return data
+    session = session or requests
+    queues = _get_json(QUEUES_PATH, session)
+    slots = _get_json(SLOTS_PATH, session)
+    active = _get_json(ACTIVE_PATH, session)
+    if not isinstance(queues, list) or not queues:
+        raise ValueError("Mykolaiv API returned no queues")
+    if not isinstance(slots, list) or not slots:
+        raise ValueError("Mykolaiv API returned no time slots")
+    if not isinstance(active, list):
+        raise ValueError("Mykolaiv API returned no active schedule")
+    return {"preset": {"queues": queues, "slots": slots}, "fact": {"active": active}}
 
-    schedules = dict(data.get("schedules") or {})
-    for label, rebuilt_entry in rebuilt.items():
-        entry = dict(schedules.get(label) or {"name": label})
-        entry.update(rebuilt_entry)
-        schedules[label] = entry
-    for label in schedules.keys() - rebuilt.keys():  # queues with no outages at all
-        schedules[label] = {**schedules[label], "intervals": [], "windows": []}
-    groups = sorted(set(data.get("groups") or []) | set(rebuilt), key=_group_key)
-    log.info("Mykolaiv workaround (SURE_OFF, outage windows) applied to %d queues", len(rebuilt))
-    return {**data, "schedules": schedules, "groups": groups}
+
+def raw_from_cache(data: dict) -> Optional[dict]:
+    """The site's answer from a cache entry: our own format, or an outages-data document (1.3)."""
+    if not isinstance(data, dict):
+        return None
+    for candidate in (data, data.get("raw")):
+        if isinstance(candidate, dict) and isinstance(candidate.get("preset"), dict):
+            if isinstance(candidate.get("fact"), dict):
+                return candidate
+    return None
+
+
+def _updated_at(active: list) -> str:
+    """Latest ``updated_at`` of the published series as an ISO time in Kyiv, or ""."""
+    latest = None
+    for day in active:
+        for item in day.get("series", []) if isinstance(day, dict) else []:
+            try:
+                t = datetime.fromisoformat(str(item.get("updated_at")).replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                continue
+            if t.tzinfo is not None and (latest is None or t > latest):
+                latest = t
+    return latest.astimezone(timezone(kyiv_offset(latest))).isoformat() if latest else ""
+
+
+def build_feed(raw: dict) -> dict:
+    """The app's schedule document for the Mykolaiv region, built from the site's answer.
+
+    Every queue the site lists is in it, also one without outages (that one has power).
+    Raises ``ValueError`` (or ``KeyError``/``TypeError``) on an answer of an unexpected shape.
+    """
+    schedules = schedules_from_raw(raw)
+    labels = {str(q["name"]) for q in raw["preset"]["queues"] if q.get("name")}
+    groups = sorted(labels | set(schedules), key=_group_key)
+    return {
+        "source": {"id": "mykolaiv", "name": "Mykolaivoblenergo", "url": SITE_URL},
+        "updatedAt": _updated_at(raw["fact"]["active"]),
+        "notice": None,
+        "groups": groups,
+        "schedules": {
+            label: {"name": label, **schedules.get(label, {"intervals": [], "windows": []})}
+            for label in groups
+        },
+    }
 
 
 def _group_key(label: str) -> tuple:
@@ -161,6 +216,3 @@ def _group_key(label: str) -> tuple:
     for p in str(label).split("."):
         parts.append((0, int(p), "") if p.isdigit() else (1, 0, p))
     return tuple(parts)
-
-
-fix_mykolaiv_sure_off = fix_mykolaiv_feed  # name used by 1.2.2

@@ -19,6 +19,9 @@ STATE_CACHE_PATH = CONFIG_DIR / "state_cache.json"
 
 # Option keys; their display names are translated with i18n.labels("<prefix>", KEYS).
 REGIONS = ("mykolaiv", "dtek-kem", "dtek-krem", "dtek-dnem", "dtek-oem", "ztoe")  # prefix "region"
+# Regions with a working data source. The others stay selectable in old configs but show as
+# temporarily unavailable: their schedules came from outages-data, which stopped working.
+AVAILABLE_REGIONS = ("mykolaiv",)
 OVERLAY_MODES = ("full", "compact", "minimal", "ring", "bar")  # prefix "overlay_mode"
 THEMES = ("dark", "light", "status", "custom")  # prefix "theme" (overlay and schedule window)
 OVERLAY_THEMES = THEMES

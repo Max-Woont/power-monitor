@@ -21,6 +21,9 @@ STRINGS = {
     "next.none": "Отключений в графике нет",
     "overlay.waiting": "Ожидание данных",
     "overlay.no_queue_data": "Нет данных по очереди",
+    "overlay.region_unavailable": "Регион временно недоступен",
+    "tooltip.region_unavailable": "{queue_label} · регион временно недоступен",
+    "region.unavailable": "{region} (временно недоступно)",
     "hint.short_window": "⚠ Окно со светом {minutes} мин (< {threshold} мин)",
     "diff.added": "Добавлено: {items}",
     "diff.removed": "Убрано: {items}",
@@ -77,12 +80,9 @@ STRINGS = {
     "popup.summary_possible": " · возможных: {possible} ч",
     "popup.refresh": "Обновить",
     "popup.settings": "Настройки",
-    "popup.source": "Данные: outages-data (CC BY 4.0)",
+    "popup.source": "Данные: off.energy.mk.ua",
     "popup.minutes": "{minutes} мин",
-    "data.attribution_html": (
-        'Данные: outages-data, <a href="{url}">{url}</a> '
-        '(<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), обработаны приложением'
-    ),
+    "data.attribution_html": 'Данные: Николаевоблэнерго, <a href="{url}">{url}</a>, обработаны приложением',
     # Option labels
     "language.auto": "Язык системы",
     "region.mykolaiv": "Николаевская область (off.energy.mk.ua)",

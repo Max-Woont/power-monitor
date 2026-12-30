@@ -89,7 +89,8 @@ Do Not Disturb / Focus rules, or switch to the built-in pop-ups.
 
 ## More
 
-- **Regions:** Mykolaiv region (off.energy.mk.ua), Kyiv city, Kyiv, Dnipropetrovsk, Odesa and Zhytomyr regions.
+- **Region:** Mykolaiv region (off.energy.mk.ua). The other regions are temporarily unavailable, see
+  [Data source](#data-source).
 - **Language:** Settings → **General** → Language (system language by default).
 - **Autostart:** Settings → **General** → "Start when I sign in to the computer" (off by default;
   per user, no admin rights needed).
@@ -137,15 +138,17 @@ the same keys and placeholders.
 
 ## Data source
 
-Schedules come from [outages-data](https://github.com/mrkaktuz/outages-data)
-([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), credited in the app as well.
-This is not an official product of any power distribution company; always check the original source.
+The Mykolaiv region's schedule comes straight from the Mykolaivoblenergo site
+([off.energy.mk.ua](https://off.energy.mk.ua/)), its public schedule API, credited in the app as well
+([`mykolaiv.py`](power_monitor/mykolaiv.py)). "Sure off" slots count as outages; "outage possible" hours from
+the outage templates are drawn as hatching on the timelines (Settings → **General**, can be turned off).
 
-Mykolaiv region: outages-data currently drops two of the site's types: "sure off" outages and the
-"outage possible" hours from the outage templates. The app rebuilds that region's schedule from the site's
-own data included in the feed ([`workarounds.py`](power_monitor/workarounds.py)): "sure off" counts as an
-outage, template hours are drawn as hatching on the timelines (Settings → **General**, can be turned off).
-This is temporary until the feed handles them.
+The other regions (Kyiv city, Kyiv, Dnipropetrovsk, Odesa and Zhytomyr) are **temporarily unavailable**:
+their schedules came from [outages-data](https://github.com/mrkaktuz/outages-data), which stopped working.
+They stay in the region list, greyed out, and a queue kept from an older version shows "Region temporarily
+unavailable".
+
+This is not an official product of any power distribution company; always check the original source.
 
 ## AI assistance
 

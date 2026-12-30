@@ -59,7 +59,7 @@ def parse_intervals(raw_data: dict, queue: str, treat_possible_as_off: bool = Fa
 def parse_windows(raw_data: dict, queue: str) -> list[Interval]:
     """Hours when an outage is possible by the supplier's template (kind ``"window"``).
 
-    Only the Mykolaiv feed has them (added in ``workarounds``). They are a background for the
+    Only the Mykolaiv source has them (``mykolaiv.py``). They are a background for the
     schedule: power is on there unless an outage interval says otherwise.
     """
     sched = raw_data.get("schedules", {}).get(queue, {})

@@ -30,7 +30,7 @@ from power_monitor.models import (
 from power_monitor.notifier import NotificationManager
 from power_monitor.overlay import OverlayWidget
 from power_monitor.popup import SchedulePage, SchedulePopup
-from power_monitor.providers import FetchWorker, load_cached_data
+from power_monitor.providers import FetchWorker, is_available, load_cached_data
 from power_monitor.settings_dialog import SettingsDialog
 from power_monitor.tray_icons import make_tray_icon
 
@@ -372,7 +372,7 @@ class PowerMonitorApp:
         self.popup.apply_config(self.config)
         self.poll_timer.setInterval(self.config.poll_interval_min * 60 * 1000)
         self.tray_status = None  # redraw the icon (style may have changed)
-        if region_changed or any(r not in self.feeds for r in self.config.regions):
+        if region_changed or any(r not in self.feeds and is_available(r) for r in self.config.regions):
             self.fetch_schedule()
         self.tick_ui()
 
@@ -390,8 +390,13 @@ class PowerMonitorApp:
         return datetime.now().astimezone()
 
     def fetch_schedule(self) -> None:
-        """Downloads the feed of every tracked region (one download per region)."""
+        """Downloads the schedule of every tracked region (one download per region).
+
+        Regions without a working source are skipped; their queues show "temporarily unavailable".
+        """
         for region in self.config.regions:
+            if not is_available(region):
+                continue
             running = self._fetches.get(region)
             if running is not None and running[0].isRunning():
                 continue
@@ -468,6 +473,9 @@ class PowerMonitorApp:
         info = compute_status(m.intervals, now)
         if info.status == "unknown" and m.has_data:  # the queue is in the feed, just no outages
             info = StatusInfo("on", None, "", None)
+        if not is_available(q.region):  # its data source stopped working (outages-data)
+            m.overlay.update_state("unknown", None, tr("overlay.region_unavailable"), [], now)
+            return "unknown", tr("tooltip.region_unavailable", queue_label=q.label())
         if info.status == "unknown":
             m.overlay.update_state("unknown", None, tr("overlay.no_queue_data"), [], now)
             return "unknown", tr("tooltip.no_data", queue_label=q.label())

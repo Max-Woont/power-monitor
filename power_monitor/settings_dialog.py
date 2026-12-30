@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 
 from power_monitor import autostart
 from power_monitor.config import (
+    AVAILABLE_REGIONS,
     INT_RANGES,
     MAX_QUEUES,
     NOTIFY_METHODS,
@@ -378,6 +379,14 @@ class SettingsDialog(QDialog):
         self.name_edit.setMaxLength(40)
         self.name_edit.setPlaceholderText(tr("settings.queue_name_hint"))
         self.region_combo = _combo(labels("region", REGIONS), self.current_queue.region)
+        # Regions without a working data source stay in the list, greyed out.
+        for i in range(self.region_combo.count()):
+            region = self.region_combo.itemData(i)
+            if region not in AVAILABLE_REGIONS:
+                self.region_combo.setItemText(
+                    i, tr("region.unavailable", region=self.region_combo.itemText(i))
+                )
+                self.region_combo.model().item(i).setEnabled(False)
         self.queue_combo = QComboBox()
         self.queue_combo.setEditable(True)
         self.notify_check = _check(tr("settings.queue_notify"), True)
