@@ -21,6 +21,9 @@ STRINGS = {
     "next.none": "No outages scheduled",
     "overlay.waiting": "Waiting for data",
     "overlay.no_queue_data": "No data for this group",
+    "overlay.region_unavailable": "Region temporarily unavailable",
+    "tooltip.region_unavailable": "{queue_label} · region temporarily unavailable",
+    "region.unavailable": "{region} (temporarily unavailable)",
     "hint.short_window": "⚠ Power window {minutes} min (< {threshold} min)",
     "diff.added": "Added: {items}",
     "diff.removed": "Removed: {items}",
@@ -77,12 +80,9 @@ STRINGS = {
     "popup.summary_possible": " · possible: {possible} h",
     "popup.refresh": "Refresh",
     "popup.settings": "Settings",
-    "popup.source": "Data: outages-data (CC BY 4.0)",
+    "popup.source": "Data: off.energy.mk.ua",
     "popup.minutes": "{minutes} min",
-    "data.attribution_html": (
-        'Data: outages-data, <a href="{url}">{url}</a> '
-        '(<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), processed by the app'
-    ),
+    "data.attribution_html": 'Data: Mykolaivoblenergo, <a href="{url}">{url}</a>, processed by the app',
     # Option labels
     "language.auto": "System language",
     "region.mykolaiv": "Mykolaiv region (off.energy.mk.ua)",

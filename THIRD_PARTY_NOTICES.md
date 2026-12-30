@@ -6,24 +6,21 @@ Copies of the license texts that are not linked to an upstream page are in the [
 
 ## Data
 
-### outages-data
+### Mykolaivoblenergo schedules
 
-- Source: outages-data, https://github.com/mrkaktuz/outages-data
-- License: [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)
-- Used: the app downloads the published JSON schedules (`data` branch) at runtime and caches them locally.
-  A trimmed snapshot of one Mykolaiv feed (5 Dec 2026) is stored as test data in
+- Source: the public schedule API of the Mykolaivoblenergo site, https://off.energy.mk.ua/
+- Used: the app downloads the published outage schedule at runtime, caches it locally and displays it.
+  It counts the site's `SURE_OFF` slots as outages and shows its `POSSIBLE_OUTAGE` (outage template) slots
+  as hours when an outage is possible (`power_monitor/mykolaiv.py`). The data is not modified at the source.
+- Power Monitor is not affiliated with Mykolaivoblenergo.
+
+### outages-data (test data only)
+
+- Versions up to 1.3.3 downloaded schedules from outages-data, https://github.com/mrkaktuz/outages-data,
+  licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The app no longer uses it.
+- Two trimmed snapshots of its Mykolaiv document (5 and 18 Dec 2026) remain as test data in
   `tests/fixtures/mykolaiv_sure_off.json` and `tests/fixtures/mykolaiv_possible_outage.json`, with this
-  attribution in their `_note` field.
-- Changes: the app parses the schedules, merges adjacent intervals, may treat "possible" intervals as outages
-  (a user setting) and displays the result. For the Mykolaiv region it rebuilds the schedules from the
-  source data included in the feed (`raw`), counting the site's `SURE_OFF` slots as outages and showing its
-  `POSSIBLE_OUTAGE` (outage template) slots as hours when an outage is possible, because the published
-  schedules currently leave both out (`power_monitor/workarounds.py`). The original data is not modified at
-  the source.
-- Only the data is used. The outages-data collector code and web page are under a separate,
-  non-free license and are **not** used or copied by this project.
-- The schedules originally come from the regional power distribution companies (DTEK, Zhytomyroblenergo,
-  Mykolaivoblenergo). Power Monitor is not affiliated with them or with outages-data.
+  attribution in their `_note` field. The outages-data collector code is not used or copied.
 
 ## Libraries bundled into `PowerMonitor.exe`
 

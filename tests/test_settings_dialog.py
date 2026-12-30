@@ -385,3 +385,24 @@ def test_window_reminder_setting(make_dialog):
     assert not dlg.rem_window_spin.isEnabled()
     dlg.apply_to_config()
     assert cfg.queues[0].remind_before_window_min == 0
+
+
+def test_unavailable_regions_are_greyed_out(make_dialog):
+    dlg = make_dialog()
+    combo = dlg.region_combo
+    for i in range(combo.count()):
+        region = combo.itemData(i)
+        enabled = combo.model().item(i).isEnabled()
+        if region == "mykolaiv":
+            assert enabled and combo.itemText(i) == tr("region.mykolaiv")
+        else:
+            assert not enabled, region
+            assert combo.itemText(i) == tr("region.unavailable", region=tr(f"region.{region}"))
+
+
+def test_queue_of_unavailable_region_stays_until_changed(make_dialog):
+    cfg = AppConfig(queues=[QueueConfig(region="dtek-kem", queue="1.1")])
+    dlg = make_dialog(cfg)
+    assert dlg.region_combo.currentData() == "dtek-kem"
+    dlg.apply_to_config()
+    assert cfg.queues[0].region == "dtek-kem", "kept, so it works again when the region returns"

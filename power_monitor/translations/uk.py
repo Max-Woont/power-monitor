@@ -21,6 +21,9 @@ STRINGS = {
     "next.none": "Відключень у графіку немає",
     "overlay.waiting": "Очікування даних",
     "overlay.no_queue_data": "Немає даних для черги",
+    "overlay.region_unavailable": "Регіон тимчасово недоступний",
+    "tooltip.region_unavailable": "{queue_label} · регіон тимчасово недоступний",
+    "region.unavailable": "{region} (тимчасово недоступно)",
     "hint.short_window": "⚠ Вікно зі світлом {minutes} хв (< {threshold} хв)",
     "diff.added": "Додано: {items}",
     "diff.removed": "Прибрано: {items}",
@@ -77,12 +80,9 @@ STRINGS = {
     "popup.summary_possible": " · можливих: {possible} год",
     "popup.refresh": "Оновити",
     "popup.settings": "Налаштування",
-    "popup.source": "Дані: outages-data (CC BY 4.0)",
+    "popup.source": "Дані: off.energy.mk.ua",
     "popup.minutes": "{minutes} хв",
-    "data.attribution_html": (
-        'Дані: outages-data, <a href="{url}">{url}</a> '
-        '(<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), оброблені застосунком'
-    ),
+    "data.attribution_html": 'Дані: Миколаївобленерго, <a href="{url}">{url}</a>, оброблені застосунком',
     # Option labels
     "language.auto": "Мова системи",
     "region.mykolaiv": "Миколаївська область (off.energy.mk.ua)",
